@@ -4,6 +4,7 @@ import WebSocket from "ws";
  * TTSStream connects to Deepgram's Aura TTS via WebSockets for ultra-low latency.
  * It feeds LLM tokens to Deepgram as they arrive and yields binary PCM audio chunks.
  */
+const voice = "aura-2-thalia-en";
 
 class AsyncQueue {
   constructor() {
@@ -32,11 +33,10 @@ export async function* TTSStream(tokenIterable, abortSignal) {
   const audioQueue = new AsyncQueue();
   let isWsOpen = false;
 
-  const dgUrl =
-    "wss://api.deepgram.com/v1/speak?model=aura-asteria-en&encoding=linear16&sample_rate=16000";
+  const dgUrl = `wss://api.deepgram.com/v1/speak?model=${voice}&encoding=linear16&sample_rate=16000`;
   const ws = new WebSocket(dgUrl, {
     headers: {
-      Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`,
+      Authorization: `Token ${process.env.DEEPGRAM_API_KEY_Voice}`,
     },
   });
 

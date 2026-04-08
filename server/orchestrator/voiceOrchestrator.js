@@ -3,7 +3,6 @@ import { LLMStream } from "../services/llmStream.js";
 import { TTSStream } from "../services/ttsStream.js";
 import { RollingAudioBuffer } from "../utils/audioBuffer.js";
 import { AsyncQueue } from "../utils/asyncQueue.js";
-import WebSocket from "ws";
 
 export class VoiceOrchestrator {
   constructor(ws) {
@@ -14,43 +13,9 @@ export class VoiceOrchestrator {
     this.isAITalking = false;
     this.abortController = new AbortController();
     this.llmQueue = null;
-    this.activeAudioQueue = null;
-
-    // Pre-warm the TTS connection to eliminate handshake latency on the first response.
-    this.dgTTSWs = null;
-    this.initTTSConnection();
 
     this.runSTTPipeline();
-  }
-
-  initTTSConnection() {
-    const dgUrl =
-      "wss://api.deepgram.com/v1/speak?model=aura-asteria-en&encoding=linear16&sample_rate=16000";
-    this.dgTTSWs = new WebSocket(dgUrl, {
-      headers: {
-        Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`,
-      },
-    });
-
-    this.dgTTSWs.on("open", () => {
-      console.log("[Orchestrator] Deepgram Aura TTS (Pre-warmed) open.");
-    });
-
-    this.dgTTSWs.on("message", (data, isBinary) => {
-      if (isBinary && this.activeAudioQueue) {
-        // Feed the active turn's queue.
-        this.activeAudioQueue.push({ type: "AUDIO", chunk: data });
-      }
-    });
-
-    this.dgTTSWs.on("close", () => {
-      console.log("[Orchestrator] TTS connection closed. Reconnecting...");
-      setTimeout(() => this.initTTSConnection(), 1000);
-    });
-
-    this.dgTTSWs.on("error", (err) => {
-      console.error("[Orchestrator] TTS Connection Error:", err);
-    });
+    this.sendGreeting();
   }
 
   handleIncomingAudio(chunk) {
@@ -59,27 +24,20 @@ export class VoiceOrchestrator {
   }
 
   async runSTTPipeline() {
-    console.log("[Orchestrator] Starting STT Pipeline");
-    // Standard recovery loop: if the STT connection drops (due to silence or error),
-    // we automatically restart the stream so the AI never stops listening.
-    while (true) {
-      try {
-        const alwaysListeningSignal = new AbortController().signal;
-        for await (const sttEvent of STTStream(
-          this.audioQueue,
-          alwaysListeningSignal,
-        )) {
-          if (sttEvent.type === "CLOSE") break; // Closed or timed out, restart via while loop
-
-          if (sttEvent.type === "PARTIAL_TRANSCRIPT") {
-            this.handleTurnTaking(sttEvent);
-          }
+    try {
+      console.log("[Orchestrator] Starting STT Pipeline");
+      // STT consumes continuous audio chunks. It is never aborted so that we can always hear user.
+      const alwaysListeningSignal = new AbortController().signal;
+      for await (const sttEvent of STTStream(
+        this.audioQueue,
+        alwaysListeningSignal,
+      )) {
+        if (sttEvent.type === "PARTIAL_TRANSCRIPT") {
+          this.handleTurnTaking(sttEvent);
         }
-      } catch (err) {
-        console.error("[Orchestrator] STT Pipeline Error, restarting...", err);
       }
-      // Wait a moment before restarting to avoid tight loops on persistent errors
-      await new Promise((r) => setTimeout(r, 1000));
+    } catch (err) {
+      console.error("[Orchestrator] STT Pipeline Error:", err);
     }
   }
 
@@ -96,10 +54,6 @@ export class VoiceOrchestrator {
 
       this.abortController.abort();
       this.audioBuffer.clear();
-      if (this.activeAudioQueue) {
-        this.activeAudioQueue.push({ type: "STOP" });
-        this.activeAudioQueue = null;
-      }
       this.ws.send(JSON.stringify({ type: "INTERRUPT" }));
 
       this.isAITalking = false;
@@ -132,8 +86,6 @@ export class VoiceOrchestrator {
   async runAIResponsePipeline(llmInput, signal) {
     const llmOutput = LLMStream(llmInput, signal);
     const ttsInput = new AsyncQueue();
-    this.activeAudioQueue = new AsyncQueue();
-    const currentQueue = this.activeAudioQueue;
 
     // 4) Token buffering window (150ms)
     // Runs in parallel to intercept LLM output and batch tokens for better TTS cadence.
@@ -165,12 +117,7 @@ export class VoiceOrchestrator {
 
     // Consume the TTS stream and push back binary immediately via our zero-delay pipeline
     try {
-      for await (const ttsEvent of TTSStream(
-        ttsInput,
-        signal,
-        this.dgTTSWs,
-        currentQueue,
-      )) {
+      for await (const ttsEvent of TTSStream(ttsInput, signal)) {
         if (signal.aborted) break;
 
         // Ensure we send binary payload
@@ -192,14 +139,45 @@ export class VoiceOrchestrator {
     }
   }
 
+  async sendGreeting() {
+    const greeting = "Hello! How can I assist you today?";
+    console.log(`[Orchestrator] Sending initial greeting: "${greeting}"`);
+
+    // Guard: Don't greet if we're already busy or cleaning up
+    if (this.ws.readyState !== 1) return;
+
+    this.isAITalking = true;
+    this.aiStartTime = Date.now();
+    this.abortController = new AbortController();
+    const signal = this.abortController.signal;
+
+    // We bypass LLM for the fixed greeting and feed directly to TTS
+    const ttsInput = new AsyncQueue();
+    ttsInput.push({ token: greeting });
+    ttsInput.end();
+
+    try {
+      for await (const ttsEvent of TTSStream(ttsInput, signal)) {
+        if (signal.aborted) break;
+
+        if (this.ws.readyState === 1) {
+          this.ws.send(ttsEvent.chunk);
+        }
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        console.error("[Orchestrator] Greeting stream error:", err);
+      }
+    } finally {
+      if (!signal.aborted) {
+        console.log("[Orchestrator] Initial greeting finished.");
+        this.isAITalking = false;
+      }
+    }
+  }
+
   cleanup() {
     this.abortController.abort();
     this.audioBuffer.clear();
-    if (this.activeAudioQueue) {
-      this.activeAudioQueue.push({ type: "STOP" });
-    }
-    if (this.dgTTSWs) {
-      this.dgTTSWs.close();
-    }
   }
 }

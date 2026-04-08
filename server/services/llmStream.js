@@ -22,12 +22,12 @@ export async function* LLMStream(transcriptIterable, abortSignal) {
 
       try {
         const stream = await openai.chat.completions.create({
-          model: "gpt-4o", // Better latency than 4o
+          model: "gpt-4o",
           messages: [
             {
               role: "system",
               content:
-                "You are a helpful, extremely concise voice assistant. Respond in 1-2 short sentences maximum.",
+                "You are a helpful, extremely concise voice assistant. Respond in long sentences maximum.",
             },
             { role: "user", content: transcriptEvent.text },
           ],
