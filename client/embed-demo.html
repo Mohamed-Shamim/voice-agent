@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VoiceWidget SDK — Integration Demo</title>
+  <meta name="description" content="VoiceWidget SDK embed examples for Shopify, WordPress, Webflow, React and plain HTML.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:     #0d0f14;
+      --surf:   #161a24;
+      --surf2:  #1e2333;
+      --brd:    #2a3044;
+      --acc:    #6c63ff;
+      --acc2:   #a78bfa;
+      --green:  #34d399;
+      --text:   #e2e8f0;
+      --muted:  #64748b;
+      --r:      14px;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      background-image: radial-gradient(ellipse 70% 40% at 50% 0%,rgba(108,99,255,.1) 0%,transparent 70%);
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────────── */
+    .page { max-width: 900px; margin: 0 auto; padding: 60px 24px 120px; }
+
+    /* ── Hero ───────────────────────────────────────────────────────────────── */
+    .hero { text-align: center; margin-bottom: 72px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(108,99,255,.15); border: 1px solid rgba(108,99,255,.3);
+      border-radius: 100px; padding: 4px 12px; font-size: 11px; font-weight: 600;
+      color: var(--acc2); letter-spacing: .5px; margin-bottom: 20px;
+    }
+    .badge::before { content: ''; width:6px; height:6px; border-radius:50%; background:var(--acc2); }
+    h1 { font-size: 42px; font-weight: 600; letter-spacing: -1px; margin-bottom: 14px;
+         background: linear-gradient(135deg, var(--text) 0%, var(--acc2) 100%);
+         -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .hero p { font-size: 16px; color: var(--muted); max-width: 520px; margin: 0 auto; line-height: 1.7; }
+
+    /* ── Stat strip ─────────────────────────────────────────────────────────── */
+    .stats { display: flex; justify-content: center; gap: 48px; margin: 32px 0 56px; }
+    .stat { text-align: center; }
+    .stat-n { font-size: 28px; font-weight: 600; color: var(--acc2); }
+    .stat-l { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    /* ── Section ────────────────────────────────────────────────────────────── */
+    .section { margin-bottom: 48px; }
+    .section-label {
+      display: flex; align-items: center; gap: 10px;
+      font-size: 11px; font-weight: 700; letter-spacing: 1px;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 16px;
+    }
+    .section-label::after { content:''; flex:1; height:1px; background:var(--brd); }
+    h2 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+    .desc { font-size: 14px; color: var(--muted); margin-bottom: 16px; line-height: 1.65; }
+
+    /* ── Code card ──────────────────────────────────────────────────────────── */
+    .code-card {
+      background: var(--surf);
+      border: 1px solid var(--brd);
+      border-radius: var(--r);
+      overflow: hidden;
+    }
+    .code-header {
+      background: var(--surf2);
+      border-bottom: 1px solid var(--brd);
+      padding: 10px 16px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .code-title {
+      font-size: 11px; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .7px;
+    }
+    .copy-btn {
+      background: none; border: 1px solid var(--brd); border-radius: 6px;
+      color: var(--muted); font-size: 11px; font-family: inherit;
+      padding: 3px 10px; cursor: pointer; transition: color .2s, border-color .2s;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--acc); }
+    .copy-btn.copied { color: var(--green); border-color: var(--green); }
+    pre {
+      padding: 20px;
+      overflow-x: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: #cbd5e1;
+      tab-size: 2;
+    }
+    .kw  { color: var(--acc2); }
+    .str { color: #86efac; }
+    .cmt { color: var(--muted); font-style: italic; }
+    .tag { color: #f9a8d4; }
+    .attr { color: #fde68a; }
+
+    /* ── Tabs ───────────────────────────────────────────────────────────────── */
+    .tabs { display: flex; gap: 2px; margin-bottom: -1px; }
+    .tab-btn {
+      padding: 8px 16px; font-size: 12px; font-weight: 500;
+      background: var(--surf2); border: 1px solid var(--brd);
+      border-bottom: none; border-radius: 8px 8px 0 0;
+      color: var(--muted); cursor: pointer; transition: color .2s, background .2s;
+    }
+    .tab-btn.active { background: var(--surf); color: var(--text); border-color: var(--brd); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* ── Live demo area ─────────────────────────────────────────────────────── */
+    .demo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 640px) { .demo-row { grid-template-columns: 1fr; } }
+    .demo-card {
+      background: var(--surf); border: 1px solid var(--brd);
+      border-radius: var(--r); padding: 20px;
+    }
+    .demo-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+    #embeddedWidgetContainer {
+      min-height: 240px; display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── Event log ──────────────────────────────────────────────────────────── */
+    #eventLog {
+      background: #0a0c11; border: 1px solid var(--brd); border-radius: 10px;
+      padding: 12px; height: 180px; overflow-y: auto;
+      font-family: 'JetBrains Mono', monospace; font-size: 11px;
+      color: #94a3b8; line-height: 1.7; scrollbar-width: thin;
+    }
+    #eventLog .ok  { color: var(--green); }
+    #eventLog .ai  { color: var(--acc2); }
+    #eventLog .err { color: #f87171; }
+    #eventLog .info{ color: #38bdf8; }
+
+    /* ── Feature grid ───────────────────────────────────────────────────────── */
+    .features {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 16px; margin-top: 32px;
+    }
+    .feat {
+      background: var(--surf); border: 1px solid var(--brd);
+      border-radius: var(--r); padding: 20px;
+    }
+    .feat-icon { font-size: 24px; margin-bottom: 10px; }
+    .feat h4 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .feat p  { font-size: 12px; color: var(--muted); line-height: 1.6; }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ── Hero ────────────────────────────────────────────────────────────────── -->
+  <div class="hero">
+    <div class="badge">SDK v1.1.0</div>
+    <h1>VoiceWidget SDK</h1>
+    <p>Universal voice AI embed. One <code>&lt;script&gt;</code> tag. Works on Shopify, WordPress, Wix, Webflow, plain HTML, or React.</p>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-n">&lt;50KB</div><div class="stat-l">Minified</div></div>
+      <div class="stat"><div class="stat-n">0</div><div class="stat-l">Dependencies</div></div>
+      <div class="stat"><div class="stat-n">~600ms</div><div class="stat-l">E2E latency</div></div>
+      <div class="stat"><div class="stat-n">∞</div><div class="stat-l">Auto-reconnects</div></div>
+    </div>
+  </div>
+
+  <!-- ── Embed examples ──────────────────────────────────────────────────────── -->
+  <div class="section">
+    <div class="section-label">Integration</div>
+    <h2>Drop-in Embed</h2>
+    <p class="desc">Paste one line anywhere in your page. The widget self-creates a floating button in the corner.</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab(event,'tab-html')">HTML</button>
+      <button class="tab-btn" onclick="switchTab(event,'tab-js')">JS API</button>
+      <button class="tab-btn" onclick="switchTab(event,'tab-shopify')">Shopify</button>
+      <button class="tab-btn" onclick="switchTab(event,'tab-react')">React</button>
+    </div>
+
+    <div class="code-card">
+      <!-- HTML tab -->
+      <div id="tab-html" class="tab-pane active">
+        <div class="code-header">
+          <span class="code-title">HTML — minimal embed</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <pre><span class="cmt">&lt;!-- Paste before &lt;/body&gt; on any site --&gt;</span>
+<span class="tag">&lt;script</span> <span class="attr">src</span>=<span class="str">"https://cdn.yourvoice.ai/widget.js"</span>
+        <span class="attr">data-ws-url</span>=<span class="str">"wss://your-api.com/voice"</span>
+        <span class="attr">data-api-key</span>=<span class="str">"sk_live_xxxx"</span>
+        <span class="attr">data-tts</span>=<span class="str">"deepgram"</span>
+        <span class="attr">data-llm</span>=<span class="str">"gpt-4o-mini"</span>
+        <span class="attr">data-position</span>=<span class="str">"bottom-right"</span>
+        <span class="attr">data-theme</span>=<span class="str">"dark"</span><span class="tag">&gt;&lt;/script&gt;</span></pre>
+      </div>
+
+      <!-- JS API tab -->
+      <div id="tab-js" class="tab-pane">
+        <div class="code-header">
+          <span class="code-title">JavaScript API — full control</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <pre><span class="cmt">// 1. Load the script (or use npm package)</span>
+<span class="tag">&lt;script</span> <span class="attr">src</span>=<span class="str">"https://cdn.yourvoice.ai/widget.js"</span><span class="tag">&gt;&lt;/script&gt;</span>
+
+<span class="cmt">// 2. Initialize</span>
+<span class="kw">const</span> session = VoiceWidget.init({
+  wsUrl:     <span class="str">'wss://your-api.com/voice'</span>,
+  apiKey:    <span class="str">'sk_live_xxxx'</span>,
+  tts:       <span class="str">'elevenlabs'</span>,
+  llm:       <span class="str">'gpt-4o'</span>,
+  position:  <span class="str">'bottom-right'</span>,  <span class="cmt">// or 'bottom-left'</span>
+  theme:     <span class="str">'dark'</span>,           <span class="cmt">// or 'light'</span>
+  container: <span class="str">'#my-widget'</span>,     <span class="cmt">// optional: embed inside element</span>
+
+  <span class="cmt">// Callbacks</span>
+  onConnect: () =&gt; console.log(<span class="str">'Connected!'</span>),
+  onError:   (err) =&gt; console.error(err),
+  onAIStart: () =&gt; console.log(<span class="str">'AI started speaking'</span>),
+  onAIStop:  () =&gt; console.log(<span class="str">'AI finished'</span>),
+});
+
+<span class="cmt">// 3. Event listeners (alternative to callbacks)</span>
+VoiceWidget.on(<span class="str">'aiStart'</span>, () =&gt; highlightAvatar());
+VoiceWidget.on(<span class="str">'aiStop'</span>,  () =&gt; resetAvatar());
+VoiceWidget.on(<span class="str">'error'</span>,   (err) =&gt; showErrorBanner(err));
+
+<span class="cmt">// 4. Query state at any time</span>
+console.log(VoiceWidget.getState()); <span class="cmt">// 'idle'|'listening'|'speaking'|…</span>
+
+<span class="cmt">// 5. Clean up</span>
+VoiceWidget.destroy();</pre>
+      </div>
+
+      <!-- Shopify tab -->
+      <div id="tab-shopify" class="tab-pane">
+        <div class="code-header">
+          <span class="code-title">Shopify — theme.liquid</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <pre><span class="cmt">{%- comment -%}
+  Add to Shopify: Online Store → Themes → Edit code → theme.liquid
+  Paste before &lt;/body&gt;
+{%- endcomment -%}</span>
+
+<span class="tag">&lt;script</span>
+  <span class="attr">src</span>=<span class="str">"https://cdn.yourvoice.ai/widget.js"</span>
+  <span class="attr">data-ws-url</span>=<span class="str">"wss://your-api.com/voice"</span>
+  <span class="attr">data-api-key</span>=<span class="str">"{{ settings.voice_ai_key }}"</span>
+  <span class="attr">data-position</span>=<span class="str">"bottom-right"</span>
+  <span class="attr">defer</span>
+<span class="tag">&gt;&lt;/script&gt;</span>
+
+<span class="cmt">&lt;!-- Optional: add key in Shopify Admin → Themes → Customize → Settings --&gt;</span></pre>
+      </div>
+
+      <!-- React tab -->
+      <div id="tab-react" class="tab-pane">
+        <div class="code-header">
+          <span class="code-title">React — hook wrapper</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <pre><span class="kw">import</span> { useEffect, useRef } <span class="kw">from</span> <span class="str">'react'</span>;
+
+<span class="kw">export function</span> useVoiceWidget(config) {
+  <span class="kw">const</span> ref = useRef(<span class="kw">null</span>);
+
+  useEffect(() =&gt; {
+    <span class="cmt">// Load SDK script once</span>
+    <span class="kw">if</span> (!window.VoiceWidget) {
+      <span class="kw">const</span> script = document.createElement(<span class="str">'script'</span>);
+      script.src = <span class="str">'https://cdn.yourvoice.ai/widget.js'</span>;
+      script.onload = () =&gt; { ref.current = VoiceWidget.init(config); };
+      document.body.appendChild(script);
+    } <span class="kw">else</span> {
+      ref.current = VoiceWidget.init(config);
+    }
+    <span class="kw">return</span> () =&gt; VoiceWidget.destroy();
+  }, []);
+
+  <span class="kw">return</span> ref;
+}
+
+<span class="cmt">// Usage in component:</span>
+<span class="kw">function</span> MyPage() {
+  useVoiceWidget({
+    wsUrl: <span class="str">'wss://your-api.com/voice'</span>,
+    onAIStart: () =&gt; setAiSpeaking(<span class="kw">true</span>),
+    onAIStop:  () =&gt; setAiSpeaking(<span class="kw">false</span>),
+  });
+  <span class="kw">return</span> &lt;div&gt;Your app content&lt;/div&gt;;
+}</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Live demo ─────────────────────────────────────────────────────────────── -->
+  <div class="section">
+    <div class="section-label">Live Demo</div>
+    <h2>Try It Here</h2>
+    <p class="desc">The embedded widget below is wired to your local backend at <code>ws://localhost:3000/voice</code>.</p>
+
+    <div class="demo-row">
+      <div class="demo-card">
+        <h3>🎙 Embedded Widget</h3>
+        <!-- VoiceWidget will mount here via JS API below -->
+        <div id="embeddedWidgetContainer"></div>
+      </div>
+
+      <div class="demo-card">
+        <h3>📡 Event Log</h3>
+        <div id="eventLog"><span class="info">[ready] Waiting for widget events…</span><br></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Features ─────────────────────────────────────────────────────────────── -->
+  <div class="section">
+    <div class="section-label">Features</div>
+    <div class="features">
+      <div class="feat">
+        <div class="feat-icon">🏗</div>
+        <h4>Shadow DOM isolation</h4>
+        <p>Widget styles never leak into or inherit from the host page. Guaranteed visual consistency everywhere.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-icon">⚡</div>
+        <h4>~600ms E2E latency</h4>
+        <p>AudioWorklet → 20ms PCM chunks → Deepgram STT → GPT-4o → TTS streaming. No full-roundtrip waits.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-icon">♻️</div>
+        <h4>Auto-reconnect</h4>
+        <p>Exponential backoff up to 8 retries. User never needs to refresh if the connection drops.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-icon">🎚</div>
+        <h4>Multi-provider</h4>
+        <p>Switch TTS between Deepgram Aura and ElevenLabs, or LLM between GPT-4o and GPT-4o-mini per session.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-icon">📦</div>
+        <h4>&lt;50KB, zero deps</h4>
+        <p>Pure vanilla JS. Only requires <code>WebSocket</code> + <code>Web Audio API</code> — both built into every browser.</p>
+      </div>
+      <div class="feat">
+        <div class="feat-icon">🔒</div>
+        <h4>Namespace safe</h4>
+        <p>Entire SDK lives under <code>window.VoiceWidget</code>. IIFE prevents <em>any</em> global pollution.</p>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /page -->
+
+<!-- ── SDK load + live demo wiring ──────────────────────────────────────────── -->
+<script src="/widget.js"></script>
+<script>
+  // Wire up the embedded demo widget
+  const log = document.getElementById('eventLog');
+  function addLog(msg, cls) {
+    const t = new Date().toTimeString().slice(0, 8);
+    log.innerHTML += `<span class="${cls || ''}">[${t}] ${msg}</span><br>`;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  const session = VoiceWidget.init({
+    wsUrl:     `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/voice`,
+    container: '#embeddedWidgetContainer',
+    position:  'bottom-right',
+    theme:     'dark',
+    onConnect: ()    => addLog('WebSocket connected', 'ok'),
+    onError:   (err) => addLog('Error: ' + (err?.message || err), 'err'),
+    onAIStart: ()    => addLog('AI started speaking…', 'ai'),
+    onAIStop:  ()    => addLog('AI finished speaking.', 'ok'),
+  });
+
+  VoiceWidget.on('stateChange', (s) => addLog(`State → ${s}`, 'info'));
+
+  // ── Tab switching ─────────────────────────────────────────────────────────
+  function switchTab(event, id) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById(id).classList.add('active');
+  }
+
+  // ── Copy button ───────────────────────────────────────────────────────────
+  function copyCode(btn) {
+    const pre = btn.closest('.code-card').querySelector('pre');
+    navigator.clipboard?.writeText(pre.innerText).then(() => {
+      btn.textContent = '✓ Copied';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+    });
+  }
+</script>
+
+</body>
+</html>

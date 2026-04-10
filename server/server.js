@@ -1,53 +1,83 @@
-import 'dotenv/config';
-import http from 'http';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { setupVoiceGateway } from './gateway/voiceGateway.js';
+import "dotenv/config";
+import http from "http";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { setupVoiceGateway } from "./gateway/voiceGateway.js";
+import { handleAdminRoutes } from "./api/adminRoutes.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
-const server = http.createServer((req, res) => {
-  // Ultra simple static file routing for Vanilla HTML+JS frontend
-  const safeUrl = req.url === '/' ? '/index.html' : req.url;
-  const filePath = path.join(__dirname, '../client', safeUrl);
-  
-  const extname = path.extname(filePath);
-  let contentType = 'text/html';
-  switch (extname) {
-    case '.js': contentType = 'text/javascript'; break;
-    case '.css': contentType = 'text/css'; break;
-    case '.json': contentType = 'application/json'; break;
-    case '.ico': contentType = 'image/x-icon'; break;
+const server = http.createServer(async (req, res) => {
+  // ── 0. Global CORS Handlers ───────────────────────────────────────────────
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, DELETE, OPTIONS",
+  );
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, x-admin-secret, x-api-key",
+  );
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    return res.end();
   }
+
+  // ── 1. Admin API routes (/api/*) ──────────────────────────────────────────
+  const handled = await handleAdminRoutes(req, res);
+  if (handled) return;
+
+  // ── 2. Static file server (client/) ──────────────────────────────────────
+  const safeUrl = req.url === "/" ? "/index.html" : req.url.split("?")[0];
+  const filePath = path.join(__dirname, "../client", safeUrl);
+
+  const extname = path.extname(filePath);
+  const contentTypes = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".json": "application/json",
+    ".html": "text/html",
+    ".ico": "image/x-icon",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+  };
+  const contentType = contentTypes[extname] || "text/html";
 
   fs.readFile(filePath, (err, content) => {
     if (err) {
-      if(err.code === 'ENOENT') {
-        res.writeHead(404);
-        res.end('File Not Found');
-      } else {
-        res.writeHead(500);
-        res.end(`Server Error: ${err.code}`);
-      }
+      const code = err.code === "ENOENT" ? 404 : 500;
+      res.writeHead(code, { "Content-Type": "text/plain" });
+      res.end(code === 404 ? "Not Found" : `Server Error: ${err.code}`);
     } else {
-      // Disable caching for dev
-      res.writeHead(200, { 
-        'Content-Type': contentType,
-        'Cache-Control': 'no-cache, no-store, must-revalidate'
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Cache-Control": "no-cache, no-store, must-revalidate",
       });
-      res.end(content, 'utf-8');
+      res.end(content);
     }
   });
 });
 
-// Mount the optimized Voice gateway onto the main HTTP server without external framework bloat
+// ── WebSocket Voice Gateway ────────────────────────────────────────────────
 setupVoiceGateway(server);
 
 server.listen(PORT, () => {
-  console.log(`[Server] Listening on http://localhost:${PORT}`);
-  console.log(`[Server] Streaming API active on ws://localhost:${PORT}/voice`);
+  console.log(`\n[Server] ──────────────────────────────────────────────`);
+  console.log(`[Server] 🚀  http://localhost:${PORT}`);
+  console.log(`[Server] 🎙  ws://localhost:${PORT}/voice`);
+  console.log(
+    `[Server] 🔑  POST http://localhost:${PORT}/api/keys  (create key)`,
+  );
+  console.log(
+    `[Server] 🔑  GET  http://localhost:${PORT}/api/keys  (list keys)`,
+  );
+  console.log(
+    `[Server] Auth:   ${process.env.AUTH_DISABLED === "true" ? "⚠️  DISABLED" : "✅ ENABLED"}`,
+  );
+  console.log(`[Server] ──────────────────────────────────────────────\n`);
 });

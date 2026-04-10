@@ -1,183 +1,304 @@
-import { STTStream } from "../services/sttStream.js";
-import { LLMStream } from "../services/llmStream.js";
-import { TTSStream } from "../services/ttsStream.js";
-import { RollingAudioBuffer } from "../utils/audioBuffer.js";
-import { AsyncQueue } from "../utils/asyncQueue.js";
+import { resolveProviders, DEFAULTS } from '../adapters/registry.js';
+import { AsyncQueue } from '../utils/asyncQueue.js';
+import { RollingAudioBuffer } from '../utils/audioBuffer.js';
 
+const WS_OPEN = 1;
+const MAX_HISTORY_TURNS = 10; // rolling conversation window (user+assistant pairs)
+
+/**
+ * VoiceOrchestrator — per-session brain.
+ *
+ * Responsibilities:
+ *  - Maintains per-session state (providers, history, flags, buffers)
+ *  - Runs STT→LLM→TTS pipeline entirely server-side
+ *  - Handles turn-taking and interruption detection
+ *  - Sends audio chunks and control signals (CONNECTED, INTERRUPT, AI_DONE) via WS
+ *  - Supports dynamic provider switching mid-session via setProviders()
+ */
 export class VoiceOrchestrator {
-  constructor(ws) {
+  constructor(ws, providerConfig = {}) {
     this.ws = ws;
-    this.audioBuffer = new RollingAudioBuffer(5, 16000, 2); // 5 sec rolling buffer
-    this.audioQueue = new AsyncQueue();
 
-    this.isAITalking = false;
+    // ── Session state ──────────────────────────────────────────────────────────
+    this.audioBuffer = new RollingAudioBuffer(5, 16000, 2);
+    this.audioQueue  = new AsyncQueue();  // raw PCM → STT
+
+    this.isAITalking  = false;
+    this.aiStartTime  = 0;
     this.abortController = new AbortController();
-    this.llmQueue = null;
+    this.activeLLMQueue  = null; // tracks current active LLM queue for reuse
 
+    // ── Conversation history ────────────────────────────────────────────────────
+    // Each entry: { role: 'user'|'assistant', content: string }
+    this.history = [];
+    this._pendingUserText = ''; // accumulates partial text until final
+
+    // ── Provider resolution ─────────────────────────────────────────────────────
+    this.providerConfig = { ...DEFAULTS, ...providerConfig };
+    this._adapters = resolveProviders(this.providerConfig);
+
+    // ── Boot ────────────────────────────────────────────────────────────────────
     this.runSTTPipeline();
-    this.sendGreeting();
+    // Delay greeting slightly so WS connection is fully settled on the client
+    setTimeout(() => this.sendGreeting(), 100);
   }
 
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Public API
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  /** Called by gateway on each binary message */
   handleIncomingAudio(chunk) {
     this.audioBuffer.addChunk(chunk);
     this.audioQueue.push(chunk);
   }
 
+  /**
+   * Dynamically switch providers mid-session.
+   * @param {{ stt?, llm?, tts? }} config
+   */
+  setProviders(config) {
+    const merged = { ...this.providerConfig, ...config };
+    console.log('[Orchestrator] Switching providers:', merged);
+
+    // Abort any running AI pipeline before swapping
+    this._abortAIPipeline();
+
+    this.providerConfig = merged;
+    this._adapters = resolveProviders(merged);
+
+    this._sendJSON({ type: 'PROVIDERS_UPDATED', providers: merged });
+  }
+
+  /** Called by gateway on disconnect */
+  cleanup() {
+    console.log('[Orchestrator] Cleaning up session.');
+    this._abortAIPipeline();
+    this.audioQueue.reset(); // unblocks STT feed loop
+    this.audioBuffer.clear();
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // STT Pipeline (always running)
+  // ─────────────────────────────────────────────────────────────────────────────
+
   async runSTTPipeline() {
+    console.log('[Orchestrator] STT pipeline started.');
+    // STT is always listening — it has its own internal abort (via audioQueue.reset on cleanup)
+    const sttSignal = new AbortController().signal;
     try {
-      console.log("[Orchestrator] Starting STT Pipeline");
-      // STT consumes continuous audio chunks. It is never aborted so that we can always hear user.
-      const alwaysListeningSignal = new AbortController().signal;
-      for await (const sttEvent of STTStream(
-        this.audioQueue,
-        alwaysListeningSignal,
-      )) {
-        if (sttEvent.type === "PARTIAL_TRANSCRIPT") {
-          this.handleTurnTaking(sttEvent);
+      for await (const event of this._adapters.stt.stream(this.audioQueue, sttSignal)) {
+        if (event.type === 'PARTIAL_TRANSCRIPT') {
+          this._handleTurnTaking(event);
         }
       }
     } catch (err) {
-      console.error("[Orchestrator] STT Pipeline Error:", err);
+      console.error('[Orchestrator] STT pipeline error:', err.message);
     }
+    console.log('[Orchestrator] STT pipeline ended.');
   }
 
-  handleTurnTaking(sttEvent) {
-    const { text, isFinal } = sttEvent;
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Turn-Taking & Interruption
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  _handleTurnTaking({ text, isFinal }) {
     const now = Date.now();
 
-    // 3) Interruption Engine detection
-    // If the AI is currently talking and the user speaks, we cancel AI output.
+    // ── Interruption detection ─────────────────────────────────────────────────
+    // Only interrupt if AI has been talking > 500ms (avoids false positives on greeting)
     if (this.isAITalking && now - this.aiStartTime > 500) {
-      console.log(
-        "[Orchestrator] Interruption detected! User spoke while AI was generating.",
-      );
-
-      this.abortController.abort();
-      this.audioBuffer.clear();
-      this.ws.send(JSON.stringify({ type: "INTERRUPT" }));
-
-      this.isAITalking = false;
-      this.llmQueue = null;
-    } else if (this.isAITalking) {
+      console.log('[Orchestrator] ⚡ Interruption detected — stopping AI output.');
+      this._abortAIPipeline();
+      this._sendJSON({ type: 'INTERRUPT' });
       return;
     }
 
-    // Only trigger LLM when we have a final transcript to ensure coherence.
-    // In low-latency mode (200ms endpointing), this is still effectively instant.
-    if (isFinal && text && !this.llmQueue) {
-      console.log("[Orchestrator] Turn-taking: Spawning real AI response");
-      this.isAITalking = true;
-      this.aiStartTime = Date.now();
+    // ── Still talking, wait ────────────────────────────────────────────────────
+    if (this.isAITalking) return;
+
+    // ── Accumulate partial text for context ───────────────────────────────────
+    if (!isFinal) {
+      this._pendingUserText = text;
+      return;
+    }
+
+    // ── Final transcript → trigger AI response ────────────────────────────────
+    if (isFinal && text && !this.activeLLMQueue) {
+      const userText = text || this._pendingUserText;
+      this._pendingUserText = '';
+
+      if (!userText.trim()) return;
+
+      console.log(`[Orchestrator] 🎙 User said: "${userText}"`);
+
+      // Append to conversation history
+      this.history.push({ role: 'user', content: userText });
+      this._trimHistory();
+
+      // Boot AI response pipeline
+      this.isAITalking   = true;
+      this.aiStartTime   = Date.now();
       this.abortController = new AbortController();
-      this.llmQueue = new AsyncQueue();
+      this.activeLLMQueue  = new AsyncQueue();
 
       this.runAIResponsePipeline(
-        this.llmQueue,
+        [...this.history], // snapshot of history at invocation time
         this.abortController.signal,
-      ).catch((e) => {
-        if (e.name !== "AbortError") console.error("Pipeline error:", e);
+      ).catch((err) => {
+        if (err.name !== 'AbortError') console.error('[Orchestrator] Pipeline error:', err.message);
       });
 
-      // Feed the finalized text to the LLM
-      this.llmQueue.push({ type: "PARTIAL_TRANSCRIPT", text, isFinal: true });
+      // Push the text event into LLM queue (triggers LLM start)
+      this.activeLLMQueue.push({ type: 'PARTIAL_TRANSCRIPT', text: userText, isFinal: true });
+      this.activeLLMQueue.end();
     }
   }
 
-  async runAIResponsePipeline(llmInput, signal) {
-    const llmOutput = LLMStream(llmInput, signal);
-    const ttsInput = new AsyncQueue();
+  // ─────────────────────────────────────────────────────────────────────────────
+  // AI Response Pipeline: LLM → TTS → WebSocket
+  // ─────────────────────────────────────────────────────────────────────────────
 
-    // 4) Token buffering window (150ms)
-    // Runs in parallel to intercept LLM output and batch tokens for better TTS cadence.
-    const runLLMBuffering = async () => {
+  async runAIResponsePipeline(historySnapshot, signal) {
+    const ttsInput  = new AsyncQueue();
+    let fullResponse = '';
+
+    // ── LLM → Token buffer → TTS input ────────────────────────────────────────
+    const runLLMFeed = async () => {
       let isFirstToken = true;
       try {
-        for await (const llmEvent of llmOutput) {
+        for await (const event of this._adapters.llm.stream(historySnapshot, signal)) {
           if (signal.aborted) break;
 
+          // 80ms buffer on first token — gives TTS a small head-start of context
           if (isFirstToken) {
-            // Wait 80ms upon the first token generated to gather a short buffer of context
-            // before feeding to TTS, reducing choppy playback.
             await new Promise((r) => setTimeout(r, 80));
             isFirstToken = false;
           }
 
           if (signal.aborted) break;
-          // Push token downstream
-          ttsInput.push(llmEvent);
+
+          fullResponse += event.token;
+          ttsInput.push(event);
         }
       } catch (err) {
-        // stream may abort
+        // AbortError expected during interruption
+        if (err.name !== 'AbortError') console.error('[Orchestrator] LLM feed error:', err.message);
       } finally {
         ttsInput.end();
       }
     };
 
-    runLLMBuffering();
+    runLLMFeed(); // fire-and-forget
 
-    // Consume the TTS stream and push back binary immediately via our zero-delay pipeline
+    // ── TTS → WebSocket ────────────────────────────────────────────────────────
+    let chunkCount = 0;
     try {
-      for await (const ttsEvent of TTSStream(ttsInput, signal)) {
+      for await (const ttsEvent of this._adapters.tts.stream(ttsInput, signal)) {
         if (signal.aborted) break;
-
-        // Ensure we send binary payload
-        if (this.ws.readyState === 1) {
-          // OPEN
-          this.ws.send(ttsEvent.chunk);
+        if (this.ws.readyState === WS_OPEN) {
+          // Prepend sample rate as a 4-byte uint32 header so client can adapt
+          const sampleRate = ttsEvent.sampleRate || 16000;
+          const payload    = this._wrapAudioChunk(ttsEvent.chunk, sampleRate);
+          this.ws.send(payload);
+          chunkCount++;
         }
       }
     } catch (err) {
-      // abort might throw
+      if (err.name !== 'AbortError') console.error('[Orchestrator] TTS stream error:', err.message);
     } finally {
       if (!signal.aborted) {
-        console.log(
-          "[Orchestrator] AI response finished natively without interruption.",
-        );
-        this.isAITalking = false;
-        this.llmQueue = null;
+        console.log(`[Orchestrator] ✅ AI response done. Chunks sent: ${chunkCount}`);
+
+        // Save assistant response to history
+        if (fullResponse.trim()) {
+          this.history.push({ role: 'assistant', content: fullResponse.trim() });
+          this._trimHistory();
+        }
+
+        this.isAITalking  = false;
+        this.activeLLMQueue = null;
+        this._sendJSON({ type: 'AI_DONE' });
       }
     }
   }
 
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Greeting
+  // ─────────────────────────────────────────────────────────────────────────────
+
   async sendGreeting() {
-    const greeting = "Hello! How can I assist you today?";
-    console.log(`[Orchestrator] Sending initial greeting: "${greeting}"`);
+    const greeting = this.providerConfig.greeting || 'Hello! How can I help you today?';
+    console.log(`[Orchestrator] 👋 Sending greeting: "${greeting}"`);
 
-    // Guard: Don't greet if we're already busy or cleaning up
-    if (this.ws.readyState !== 1) return;
+    if (this.ws.readyState !== WS_OPEN) return;
 
-    this.isAITalking = true;
-    this.aiStartTime = Date.now();
+    this.isAITalking  = true;
+    this.aiStartTime  = Date.now();
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
 
-    // We bypass LLM for the fixed greeting and feed directly to TTS
+    // Feed greeting directly to TTS — bypasses LLM
     const ttsInput = new AsyncQueue();
     ttsInput.push({ token: greeting });
     ttsInput.end();
 
-    try {
-      for await (const ttsEvent of TTSStream(ttsInput, signal)) {
-        if (signal.aborted) break;
+    // Save greeting to assistant history so the model remembers it said hello
+    this.history.push({ role: 'assistant', content: greeting });
 
-        if (this.ws.readyState === 1) {
-          this.ws.send(ttsEvent.chunk);
+    try {
+      for await (const ttsEvent of this._adapters.tts.stream(ttsInput, signal)) {
+        if (signal.aborted) break;
+        if (this.ws.readyState === WS_OPEN) {
+          const payload = this._wrapAudioChunk(ttsEvent.chunk, ttsEvent.sampleRate || 16000);
+          this.ws.send(payload);
         }
       }
     } catch (err) {
-      if (err.name !== "AbortError") {
-        console.error("[Orchestrator] Greeting stream error:", err);
-      }
+      if (err.name !== 'AbortError') console.error('[Orchestrator] Greeting error:', err.message);
     } finally {
       if (!signal.aborted) {
-        console.log("[Orchestrator] Initial greeting finished.");
-        this.isAITalking = false;
+        this.isAITalking  = false;
+        this._sendJSON({ type: 'AI_DONE' });
+        console.log('[Orchestrator] 👋 Greeting complete.');
       }
     }
   }
 
-  cleanup() {
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Private Helpers
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  _abortAIPipeline() {
     this.abortController.abort();
+    this.abortController = new AbortController();
+    this.isAITalking     = false;
+    this.activeLLMQueue  = null;
     this.audioBuffer.clear();
+  }
+
+  _trimHistory() {
+    // Keep last N turns (user+assistant = 2 entries per turn)
+    const maxEntries = MAX_HISTORY_TURNS * 2;
+    if (this.history.length > maxEntries) {
+      this.history = this.history.slice(this.history.length - maxEntries);
+    }
+  }
+
+  _sendJSON(obj) {
+    if (this.ws.readyState === WS_OPEN) {
+      this.ws.send(JSON.stringify(obj));
+    }
+  }
+
+  /**
+   * Wraps an audio chunk with a 4-byte sample-rate header.
+   * Protocol: [UInt32BE sampleRate][...PCM bytes]
+   * Frontend reads the first 4 bytes to know the sample rate.
+   */
+  _wrapAudioChunk(chunk, sampleRate) {
+    const header = Buffer.allocUnsafe(4);
+    header.writeUInt32BE(sampleRate, 0);
+    return Buffer.concat([header, chunk]);
   }
 }

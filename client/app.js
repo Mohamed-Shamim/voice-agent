@@ -1,5 +1,18 @@
-// Inline AudioWorklet processor to avoid external file loading issues
-const workletCode = `
+/**
+ * Voice AI Widget — Frontend
+ *
+ * Responsibilities (transport only):
+ *  1. Capture microphone audio in ~20ms PCM chunks
+ *  2. Send binary chunks to backend WebSocket
+ *  3. Receive and play streaming audio chunks from backend
+ *  4. Handle JSON control signals: CONNECTED, INTERRUPT, AI_DONE, PROVIDERS_UPDATED
+ *  5. Send SET_PROVIDER command when user changes dropdown
+ *
+ * NO orchestration, NO STT/LLM/TTS logic here.
+ */
+
+// ── AudioWorklet code (inlined as Blob to avoid extra HTTP request) ──────────
+const WORKLET_CODE = `
 class PCMProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -7,17 +20,13 @@ class PCMProcessor extends AudioWorkletProcessor {
     this.buffer = new Float32Array(this.bufferSize);
     this.bufferIndex = 0;
   }
-  process(inputs, outputs, parameters) {
+  process(inputs) {
     const input = inputs[0];
-    if (input && input.length > 0 && input[0].length > 0) {
-      const channelData = input[0];
-      
-      // Accummulate up to 20ms
-      for (let i = 0; i < channelData.length; i++) {
-        this.buffer[this.bufferIndex++] = channelData[i];
+    if (input && input[0]) {
+      for (const sample of input[0]) {
+        this.buffer[this.bufferIndex++] = sample;
         if (this.bufferIndex >= this.bufferSize) {
-          this.port.postMessage(this.buffer);
-          this.buffer = new Float32Array(this.bufferSize);
+          this.port.postMessage(this.buffer.slice());
           this.bufferIndex = 0;
         }
       }
@@ -28,205 +37,316 @@ class PCMProcessor extends AudioWorkletProcessor {
 registerProcessor('pcm-processor', PCMProcessor);
 `;
 
-const micBtn = document.getElementById('micBtn');
-const statusEl = document.getElementById('status');
-const debugLog = document.getElementById('debugLog');
+// ── DOM references ────────────────────────────────────────────────────────────
+const micBtn    = document.getElementById('micBtn');
+const micIcon   = document.getElementById('micIcon');
+const micLabel  = document.getElementById('micLabel');
+const micRing   = document.getElementById('micRing');
+const statusDot = document.getElementById('statusDot');
+const statusTxt = document.getElementById('statusText');
+const ttsSelect = document.getElementById('ttsSelect');
+const llmSelect = document.getElementById('llmSelect');
+const debugLog  = document.getElementById('debugLog');
+const logToggle = document.getElementById('logToggle');
+const logArrow  = document.getElementById('logArrow');
 
-function systemLog(msg) {
-  console.log(msg);
-  if (debugLog) {
-    const time = new Date().toISOString().split('T')[1].slice(0, 12);
-    const div = document.createElement('div');
-    div.innerText = `[${time}] ${msg}`;
-    debugLog.appendChild(div);
-    debugLog.scrollTop = debugLog.scrollHeight;
-  }
-}
-
-function systemError(msg, err) {
-  console.error(msg, err);
-  if (debugLog) {
-    const time = new Date().toISOString().split('T')[1].slice(0, 12);
-    const div = document.createElement('div');
-    div.style.color = 'red';
-    div.innerText = `[${time}] ERROR: ${msg} ` + (err ? err.message || err.toString() : '');
-    debugLog.appendChild(div);
-    debugLog.scrollTop = debugLog.scrollHeight;
-  }
-}
-
-let audioCtx = null;
-let ws = null;
-let isRecording = false;
-let isAITalking = false;
+// ── State ─────────────────────────────────────────────────────────────────────
+let audioCtx     = null;
+let ws           = null;
+let isRecording  = false;
+let isAITalking  = false;
 let activeSources = [];
-let playbackTime = 0;
+let playbackTime  = 0;
+let currentSampleRate = 16000; // default, overridden by audio chunk header
 
+// ── Debug log ─────────────────────────────────────────────────────────────────
+logToggle.addEventListener('click', () => {
+  const open = debugLog.classList.toggle('visible');
+  logArrow.textContent = open ? '▼' : '▶';
+  logToggle.setAttribute('aria-expanded', String(open));
+});
+
+function log(msg, type = '') {
+  console.log(msg);
+  const time = new Date().toTimeString().slice(0, 8);
+  const div  = document.createElement('div');
+  div.className = type;
+  div.textContent = `[${time}] ${msg}`;
+  debugLog.appendChild(div);
+  debugLog.scrollTop = debugLog.scrollHeight;
+}
+
+function logError(msg, err) {
+  const detail = err ? ` — ${err.message || err}` : '';
+  console.error(msg, err);
+  log(`ERROR: ${msg}${detail}`, 'err');
+}
+
+// ── Status helpers ─────────────────────────────────────────────────────────────
+function setStatus(text, state = '') {
+  statusTxt.textContent = text;
+  statusDot.className = `status-dot${state ? ' ' + state : ''}`;
+}
+
+// ── Mic button ─────────────────────────────────────────────────────────────────
 micBtn.addEventListener('click', async () => {
-  systemLog("Microphone button clicked.");
   if (!isRecording) {
-    await startVoiceSystem();
+    await startVoiceSession();
   } else {
-    stopVoiceSystem();
+    stopVoiceSession();
   }
 });
 
-async function startVoiceSystem() {
+// ── Provider dropdowns ─────────────────────────────────────────────────────────
+ttsSelect.addEventListener('change', () => sendProviderChange());
+llmSelect.addEventListener('change', () => sendProviderChange());
+
+function sendProviderChange() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const config = {
+    tts: ttsSelect.value,
+    llm: llmSelect.value,
+  };
+  log(`Switching providers → TTS: ${config.tts} | LLM: ${config.llm}`);
+  ws.send(JSON.stringify({ type: 'SET_PROVIDER', providers: config }));
+}
+
+// ── Session start ──────────────────────────────────────────────────────────────
+async function startVoiceSession() {
   try {
-    statusEl.innerText = 'Connecting...';
-    systemLog("Initializing AudioContext at 16kHz...");
-    
-    // Initialize standard 16kHz AudioContext directly
+    setStatus('Connecting…');
+    log('Starting voice session…');
+
     audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-    systemLog(`AudioContext created. State: ${audioCtx.state}`);
-    if (audioCtx.state === 'suspended') {
-      systemLog("AudioContext is suspended, attempting to resume...");
-      await audioCtx.resume();
-      systemLog(`AudioContext state after resume: ${audioCtx.state}`);
-    }
-    
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProtocol}//${window.location.host}/voice`;
-    systemLog(`Connecting to WebSocket at ${wsUrl}`);
-    
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${window.location.host}/voice`;
+    log(`Connecting to ${wsUrl}`);
+
     ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';
-    
+
     ws.onopen = async () => {
-      systemLog("WebSocket connection opened successfully.");
-      statusEl.innerText = 'Listening';
-      micBtn.innerText = 'Stop';
+      log('WebSocket connected.', 'ok');
       isRecording = true;
-      
+      micBtn.classList.add('active');
+      micIcon.textContent = '⏹';
+      micLabel.textContent = 'Tap to disconnect';
+      ttsSelect.disabled = false;
+      llmSelect.disabled = false;
       await setupAudioCapture();
     };
 
-    ws.onmessage = (event) => {
-      if (typeof event.data === 'string') {
-        try {
-          const msg = JSON.parse(event.data);
-          if (msg.type === 'INTERRUPT') {
-            systemLog("Received INTERRUPT signal from server. Stopping playback.");
-            interruptPlayback();
-            statusEl.innerText = 'Listening (Interrupted)';
-          } else if (msg.type === 'CONNECTED') {
-             systemLog("Server says: " + msg.message);
-          }
-        } catch(e) {
-             systemLog("Received unknown string message.");
-        }
-      } else {
-        // AI Audio chunk received
-        statusEl.innerText = 'AI Speaking';
-        playAudioChunk(event.data, audioCtx);
-      }
-    };
-
-    ws.onerror = (err) => {
-      systemError("WebSocket encountered an error.", err);
-    };
-
-    ws.onclose = (event) => {
-      systemLog(`WebSocket closed. Code: ${event.code}, Reason: ${event.reason}`);
-      stopVoiceSystem();
-      statusEl.innerText = 'Disconnected';
+    ws.onmessage = handleMessage;
+    ws.onerror   = (err) => logError('WebSocket error', err);
+    ws.onclose   = (ev) => {
+      log(`WebSocket closed — code ${ev.code}`);
+      stopVoiceSession();
     };
 
   } catch (err) {
-    systemError("Failed to start voice system", err);
-    statusEl.innerText = 'Error: ' + err.message;
+    logError('Failed to start session', err);
+    setStatus('Error', 'error');
   }
 }
 
-function stopVoiceSystem() {
-  systemLog("Stopping voice system...");
-  isRecording = false;
-  micBtn.innerText = 'Enable Mic to Connect';
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.close();
-  }
-  if (audioCtx) {
-    audioCtx.close();
-    audioCtx = null;
-  }
-  interruptPlayback();
-  systemLog("Voice system stopped.");
-}
+// ── Message handler ────────────────────────────────────────────────────────────
+function handleMessage(event) {
+  if (typeof event.data === 'string') {
+    try {
+      const msg = JSON.parse(event.data);
+      switch (msg.type) {
+        case 'CONNECTED':
+          log(`Server ready. Providers — STT: ${msg.active?.stt} | LLM: ${msg.active?.llm} | TTS: ${msg.active?.tts}`, 'ok');
+          setStatus('Listening', 'listening');
+          // Populate dropdowns with server-advertised options
+          populateSelect(ttsSelect, msg.providers?.tts, msg.active?.tts);
+          populateSelect(llmSelect, msg.providers?.llm, msg.active?.llm);
+          break;
 
-async function setupAudioCapture() {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
-    channelCount: 1, 
-    echoCancellation: true, 
-    noiseSuppression: true
-  } });
-  
-  const source = audioCtx.createMediaStreamSource(stream);
-  
-  // Inject the worklet string directly as an ObjectURL blob to avoid separate files
-  const blob = new Blob([workletCode], { type: 'application/javascript' });
-  const objectURL = URL.createObjectURL(blob);
-  
-  await audioCtx.audioWorklet.addModule(objectURL);
-  const workletNode = new AudioWorkletNode(audioCtx, 'pcm-processor');
-  
-  workletNode.port.onmessage = (e) => {
-    // We receive 320 samples of raw float32 at 16kHz
-    const float32Array = e.data;
-    
-    // Int16 PCM conversion
-    const int16Array = new Int16Array(float32Array.length);
-    for (let i = 0; i < float32Array.length; i++) {
-      let s = Math.max(-1, Math.min(1, float32Array[i]));
-      int16Array[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        case 'INTERRUPT':
+          log('⚡ INTERRUPT received — stopping playback.', 'ai');
+          interruptPlayback();
+          setStatus('Listening', 'listening');
+          isAITalking = false;
+          micRing.classList.remove('speaking');
+          break;
+
+        case 'AI_DONE':
+          log('AI response complete.', 'ai');
+          isAITalking = false;
+          micRing.classList.remove('speaking');
+          setStatus('Listening', 'listening');
+          break;
+
+        case 'PROVIDERS_UPDATED':
+          log(`Providers updated → TTS: ${msg.providers?.tts} | LLM: ${msg.providers?.llm}`, 'ai');
+          break;
+
+        case 'PONG':
+          log(`Pong: ${Date.now() - msg.t}ms`);
+          break;
+
+        default:
+          log(`Unknown message: ${msg.type}`);
+      }
+    } catch (e) {
+      log('Received non-JSON text message.');
     }
-    
-    // Send ~20ms chunks directly over websocket
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(int16Array.buffer);
+    return;
+  }
+
+  // ── Binary: AI audio chunk ─────────────────────────────────────────────────
+  // Protocol: [4-byte UInt32 sampleRate header][...PCM bytes]
+  if (!isAITalking) {
+    isAITalking = true;
+    setStatus('AI Speaking', 'speaking');
+    micRing.classList.add('speaking');
+    log('AI started speaking.', 'ai');
+  }
+  playAudioChunk(event.data);
+}
+
+// ── Audio capture ──────────────────────────────────────────────────────────────
+async function setupAudioCapture() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  });
+
+  const source = audioCtx.createMediaStreamSource(stream);
+
+  const blob      = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+  const objectURL = URL.createObjectURL(blob);
+  await audioCtx.audioWorklet.addModule(objectURL);
+  URL.revokeObjectURL(objectURL);
+
+  const worklet = new AudioWorkletNode(audioCtx, 'pcm-processor');
+
+  worklet.port.onmessage = (e) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const float32 = e.data;
+    const int16   = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+    }
+    ws.send(int16.buffer);
+  };
+
+  source.connect(worklet);
+  // Do NOT connect worklet to destination (we don't want mic playback)
+  log('Microphone capture started.', 'ok');
+}
+
+// ── Playback ───────────────────────────────────────────────────────────────────
+
+/**
+ * Parse the 4-byte sample rate header and play the raw PCM chunk.
+ * Protocol: [UInt32BE sampleRate][Int16 PCM samples...]
+ */
+function playAudioChunk(arrayBuffer) {
+  if (!audioCtx || arrayBuffer.byteLength < 5) return;
+
+  const view       = new DataView(arrayBuffer);
+  const sampleRate = view.getUint32(0, false); // big-endian
+  const pcmData    = arrayBuffer.slice(4);
+
+  // Recreate AudioContext if sample rate changed (e.g. switching Deepgram→ElevenLabs)
+  if (sampleRate !== currentSampleRate) {
+    log(`Sample rate changed: ${currentSampleRate} → ${sampleRate}`);
+    currentSampleRate = sampleRate;
+    // Recreate AudioContext at new rate
+    recreateAudioContext(sampleRate);
+    return; // drop this chunk, next one will use new context
+  }
+
+  const int16  = new Int16Array(pcmData);
+  const float32 = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) {
+    float32[i] = int16[i] / (int16[i] < 0 ? 0x8000 : 0x7FFF);
+  }
+
+  const buffer = audioCtx.createBuffer(1, float32.length, sampleRate);
+  buffer.getChannelData(0).set(float32);
+
+  const source = audioCtx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audioCtx.destination);
+
+  source.onended = () => {
+    activeSources = activeSources.filter((s) => s !== source);
+    if (activeSources.length === 0 && !isAITalking) {
+      // All queued audio played out
     }
   };
-  
-  source.connect(workletNode);
-  workletNode.connect(audioCtx.destination);
+
+  const now = audioCtx.currentTime;
+  if (playbackTime < now) playbackTime = now;
+  source.start(playbackTime);
+  playbackTime += buffer.duration;
+
+  activeSources.push(source);
 }
 
 function interruptPlayback() {
-  for (const source of activeSources) {
-    try { source.stop(); } catch(e) {}
+  for (const src of activeSources) {
+    try { src.stop(); } catch (_) {}
   }
   activeSources = [];
-  playbackTime = Math.max(audioCtx.currentTime, 0);
+  if (audioCtx) playbackTime = audioCtx.currentTime;
 }
 
-function playAudioChunk(int16Data, context) {
-  const int16Array = new Int16Array(int16Data);
-  const float32Array = new Float32Array(int16Array.length);
-  for (let i = 0; i < int16Array.length; i++) {
-    float32Array[i] = int16Array[i] / (int16Array[i] < 0 ? 0x8000 : 0x7FFF);
+async function recreateAudioContext(newSampleRate) {
+  interruptPlayback();
+  if (audioCtx) {
+    try { await audioCtx.close(); } catch (_) {}
   }
-  
-  const audioBuffer = context.createBuffer(1, float32Array.length, 16000);
-  audioBuffer.getChannelData(0).set(float32Array);
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: newSampleRate });
+  playbackTime = 0;
+  log(`AudioContext recreated at ${newSampleRate}Hz.`);
+}
 
-  const source = context.createBufferSource();
-  source.buffer = audioBuffer;
-  source.connect(context.destination);
-  
-  source.onended = () => {
-    // clean up list
-    activeSources = activeSources.filter(s => s !== source);
-    if (activeSources.length === 0) {
-      statusEl.innerText = 'Listening';
-    }
+// ── Session stop ────────────────────────────────────────────────────────────────
+function stopVoiceSession() {
+  log('Stopping voice session.');
+  isRecording = false;
+  isAITalking = false;
+
+  micBtn.classList.remove('active');
+  micIcon.textContent  = '🎙';
+  micLabel.textContent = 'Tap to connect';
+  micRing.classList.remove('speaking');
+  ttsSelect.disabled   = true;
+  llmSelect.disabled   = true;
+  setStatus('Disconnected');
+
+  if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+  ws = null;
+
+  interruptPlayback();
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
+function populateSelect(selectEl, options, activeValue) {
+  if (!options || !options.length) return;
+  selectEl.innerHTML = '';
+  for (const opt of options) {
+    const el = document.createElement('option');
+    el.value = opt;
+    el.textContent = formatProviderName(opt);
+    if (opt === activeValue) el.selected = true;
+    selectEl.appendChild(el);
+  }
+}
+
+function formatProviderName(key) {
+  const names = {
+    deepgram:    'Deepgram Aura',
+    elevenlabs:  'ElevenLabs',
+    'gpt-4o':      'GPT-4o',
+    'gpt-4o-mini': 'GPT-4o mini',
   };
-
-  const currentTime = context.currentTime;
-  if (playbackTime < currentTime) {
-    playbackTime = currentTime;
-  }
-  
-  source.start(playbackTime);
-  playbackTime += audioBuffer.duration;
-  
-  activeSources.push(source);
+  return names[key] || key;
 }

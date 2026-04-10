@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VoiceWidget — API Key Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:    #0d0f14;  --surf:  #161a24;  --surf2: #1e2333;
+      --brd:   #2a3044;  --acc:   #6c63ff;  --acc2:  #a78bfa;
+      --green: #34d399;  --red:   #f87171;  --amber: #fbbf24;
+      --text:  #e2e8f0;  --muted: #64748b;  --r: 12px;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh;
+      background-image: radial-gradient(ellipse 60% 40% at 50% 0%,rgba(108,99,255,.08) 0%,transparent 70%);
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────────── */
+    .page  { max-width: 860px; margin: 0 auto; padding: 48px 24px 80px; }
+    .header { margin-bottom: 40px; }
+    .header h1  { font-size: 26px; font-weight: 600; letter-spacing: -.5px;
+                  background: linear-gradient(135deg,var(--text) 0%,var(--acc2) 100%);
+                  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+    .header p   { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+    /* ── Auth gate ───────────────────────────────────────────────────────────── */
+    #authGate { max-width: 400px; }
+    .input-group { display:flex; flex-direction:column; gap:6px; margin-bottom:16px; }
+    label { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.7px; }
+    input, textarea, select {
+      background:var(--surf2); border:1px solid var(--brd); border-radius:8px;
+      color:var(--text); font-family:inherit; font-size:13px; padding:10px 14px;
+      transition:border-color .2s; width:100%;
+    }
+    input:focus, textarea:focus { outline:none; border-color:var(--acc); }
+    textarea { font-family:'JetBrains Mono',monospace; font-size:12px; resize:vertical; min-height:60px; }
+
+    /* ── Buttons ─────────────────────────────────────────────────────────────── */
+    .btn {
+      display:inline-flex; align-items:center; gap:7px;
+      padding:9px 18px; border-radius:8px; border:none;
+      font-family:inherit; font-size:13px; font-weight:500;
+      cursor:pointer; transition:transform .12s, opacity .2s;
+    }
+    .btn:hover  { transform:translateY(-1px); }
+    .btn:active { transform:scale(.97); }
+    .btn-primary { background:linear-gradient(145deg,var(--acc),#4f46e5); color:#fff; }
+    .btn-danger  { background:rgba(248,113,113,.15); color:var(--red); border:1px solid rgba(248,113,113,.3); }
+    .btn-ghost   { background:var(--surf2); color:var(--muted); border:1px solid var(--brd); }
+    .btn:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+
+    /* ── Card ─────────────────────────────────────────────────────────────────── */
+    .card {
+      background:var(--surf); border:1px solid var(--brd);
+      border-radius:var(--r); padding:24px; margin-bottom:20px;
+    }
+    .card-title { font-size:14px; font-weight:600; margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+
+    /* ── Create form ─────────────────────────────────────────────────────────── */
+    .create-form { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    @media(max-width:580px){ .create-form{grid-template-columns:1fr;} }
+    .create-form .full { grid-column:1/-1; }
+
+    /* ── Keys table ──────────────────────────────────────────────────────────── */
+    .keys-table { width:100%; border-collapse:collapse; }
+    .keys-table th {
+      font-size:10px; font-weight:700; color:var(--muted);
+      text-transform:uppercase; letter-spacing:.7px;
+      text-align:left; padding:8px 12px; border-bottom:1px solid var(--brd);
+    }
+    .keys-table td { padding:12px 12px; font-size:13px; border-bottom:1px solid rgba(42,48,68,.5); }
+    .keys-table tr:last-child td { border-bottom:none; }
+    .keys-table tr:hover td { background:rgba(255,255,255,.015); }
+    .badge {
+      display:inline-block; padding:2px 8px; border-radius:100px;
+      font-size:10px; font-weight:600; letter-spacing:.4px;
+    }
+    .badge-active  { background:rgba(52,211,153,.15); color:var(--green); }
+    .badge-revoked { background:rgba(248,113,113,.12); color:var(--red); }
+
+    /* ── New key result modal ─────────────────────────────────────────────────── */
+    .overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,.7);
+      display:flex; align-items:center; justify-content:center;
+      z-index:999; padding:24px; display:none;
+    }
+    .overlay.open { display:flex; }
+    .modal {
+      background:var(--surf); border:1px solid var(--brd);
+      border-radius:16px; padding:32px; max-width:560px; width:100%;
+      box-shadow:0 32px 80px rgba(0,0,0,.6);
+    }
+    .modal h3 { font-size:18px; font-weight:600; margin-bottom:8px; }
+    .modal p  { font-size:13px; color:var(--muted); margin-bottom:20px; line-height:1.6; }
+    .key-display {
+      background:#0a0c11; border:1px solid var(--brd); border-radius:8px;
+      padding:14px 16px; font-family:'JetBrains Mono',monospace;
+      font-size:12.5px; color:var(--acc2); word-break:break-all;
+      margin-bottom:20px; position:relative;
+    }
+    .copy-overlay {
+      position:absolute; top:8px; right:8px;
+      font-size:11px; background:var(--surf2); border:1px solid var(--brd);
+      border-radius:6px; padding:3px 9px; cursor:pointer; color:var(--muted);
+      font-family:'Inter',sans-serif;
+    }
+    .copy-overlay:hover { color:var(--text); }
+
+    /* ── Embed snippet ───────────────────────────────────────────────────────── */
+    .snippet-card {
+      background:#0a0c11; border:1px solid var(--brd);
+      border-radius:8px; padding:16px; margin-top:12px;
+      font-family:'JetBrains Mono',monospace; font-size:11.5px;
+      color:#94a3b8; line-height:1.8; overflow-x:auto; position:relative;
+    }
+    .kw  { color:var(--acc2); }
+    .str { color:#86efac; }
+    .cmt { color:var(--muted); }
+    .tag { color:#f9a8d4; }
+    .attr { color:#fde68a; }
+
+    /* ── Toast ───────────────────────────────────────────────────────────────── */
+    #toast {
+      position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+      background:var(--surf2); border:1px solid var(--brd); border-radius:8px;
+      padding:10px 20px; font-size:13px; opacity:0;
+      transition:opacity .3s; pointer-events:none; white-space:nowrap;
+    }
+    #toast.show { opacity:1; }
+
+    /* ── Empty state ─────────────────────────────────────────────────────────── */
+    .empty { text-align:center; padding:40px; color:var(--muted); font-size:14px; }
+    .empty span { display:block; font-size:32px; margin-bottom:10px; }
+
+    /* ── WS URL helper ───────────────────────────────────────────────────────── */
+    .ws-url-box {
+      background:var(--surf2); border:1px solid var(--brd); border-radius:8px;
+      padding:12px 16px; font-family:'JetBrains Mono',monospace; font-size:13px;
+      color:var(--acc2); display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .ws-url-box button {
+      background:none; border:1px solid var(--brd); border-radius:6px;
+      color:var(--muted); font-size:11px; font-family:inherit;
+      padding:3px 10px; cursor:pointer; flex-shrink:0;
+    }
+    .ws-url-box button:hover { color:var(--text); }
+  </style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <div class="header">
+    <h1>🔑 API Key Manager</h1>
+    <p>Create and manage API keys for embedding the VoiceWidget SDK on external sites.</p>
+  </div>
+
+  <!-- Auth gate — secret input shown before content -->
+  <div id="authGate" class="card">
+    <div class="card-title">🔒 Enter Admin Secret</div>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">
+      Set <code>ADMIN_SECRET</code> in your <code>.env</code> file, then enter it here.
+      While <code>AUTH_DISABLED=true</code>, any value works locally.
+    </p>
+    <div class="input-group">
+      <label for="secretInput">Admin Secret</label>
+      <input type="password" id="secretInput" placeholder="change-me-to-a-strong-secret">
+    </div>
+    <button class="btn btn-primary" onclick="unlock()">🔓 Unlock</button>
+  </div>
+
+  <!-- Main content (hidden until unlocked) -->
+  <div id="mainContent" style="display:none">
+
+    <!-- WebSocket URL -->
+    <div class="card">
+      <div class="card-title">🌐 Your WebSocket URL (<code>data-ws-url</code>)</div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+        This is the WebSocket endpoint your widget connects to. Use <strong>wss://</strong> in production (requires HTTPS).
+      </p>
+      <div class="ws-url-box">
+        <span id="wsUrlDisplay"></span>
+        <button onclick="copyWsUrl()">Copy</button>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin-top:10px;">
+        ℹ️ In production, deploy your server and replace <code>localhost:3000</code> with your domain.
+      </p>
+    </div>
+
+    <!-- Create key -->
+    <div class="card">
+      <div class="card-title">➕ Create New API Key</div>
+      <div class="create-form">
+        <div class="input-group">
+          <label for="keyName">Key Name *</label>
+          <input id="keyName" type="text" placeholder="e.g. My Shopify Store">
+        </div>
+        <div class="input-group">
+          <label for="keyOwner">Owner / Email</label>
+          <input id="keyOwner" type="text" placeholder="e.g. you@example.com">
+        </div>
+        <div class="input-group full">
+          <label for="keyNote">Note (optional)</label>
+          <input id="keyNote" type="text" placeholder="e.g. Production site widget">
+        </div>
+      </div>
+      <button class="btn btn-primary" id="createBtn" onclick="createKey()">🔑 Generate API Key</button>
+    </div>
+
+    <!-- Keys list -->
+    <div class="card">
+      <div class="card-title" style="justify-content:space-between">
+        <span>📋 Active Keys</span>
+        <button class="btn btn-ghost" style="font-size:12px;padding:5px 12px" onclick="loadKeys()">↺ Refresh</button>
+      </div>
+      <div id="keysList">
+        <div class="empty"><span>⌛</span>Loading…</div>
+      </div>
+    </div>
+
+  </div><!-- /mainContent -->
+</div><!-- /page -->
+
+<!-- New key modal -->
+<div class="overlay" id="keyModal">
+  <div class="modal">
+    <h3>✅ API Key Created</h3>
+    <p>Copy your API key now. <strong>This is the only time the full key is shown.</strong></p>
+    <div class="key-display" id="newKeyDisplay">
+      <button class="copy-overlay" onclick="copyKey()">Copy</button>
+      <span id="newKeyText"></span>
+    </div>
+
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px;margin-top:-8px;">
+      Use this key as <code>data-api-key</code> in your embed script:
+    </p>
+
+    <div class="snippet-card" id="embedSnippet"></div>
+
+    <div style="margin-top:20px;display:flex;gap:10px">
+      <button class="btn btn-ghost" style="flex:1" onclick="copyEmbed()">📋 Copy Embed</button>
+      <button class="btn btn-primary" style="flex:1" onclick="closeModal()">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let _secret  = '';
+let _newKey  = '';
+let _wsUrl   = '';
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+function unlock() {
+  _secret = document.getElementById('secretInput').value.trim();
+  if (!_secret) { flash('Enter your admin secret first.'); return; }
+
+  _wsUrl = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/voice`;
+  document.getElementById('wsUrlDisplay').textContent = _wsUrl;
+  document.getElementById('authGate').style.display   = 'none';
+  document.getElementById('mainContent').style.display = '';
+  loadKeys();
+}
+
+document.getElementById('secretInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') unlock();
+});
+
+// ── Load keys ─────────────────────────────────────────────────────────────────
+async function loadKeys() {
+  const el = document.getElementById('keysList');
+  el.innerHTML = '<div class="empty"><span>⌛</span>Loading…</div>';
+  try {
+    const res  = await apiFetch('GET', '/api/keys');
+    const data = await res.json();
+    renderKeys(data.keys || []);
+  } catch (e) {
+    el.innerHTML = `<div class="empty" style="color:var(--red)"><span>⚠️</span>${e.message}</div>`;
+  }
+}
+
+function renderKeys(keys) {
+  const el = document.getElementById('keysList');
+  if (!keys.length) {
+    el.innerHTML = '<div class="empty"><span>🔑</span>No keys yet. Create your first key above.</div>';
+    return;
+  }
+  el.innerHTML = `
+    <table class="keys-table">
+      <thead>
+        <tr>
+          <th>Name</th><th>Owner</th><th>Key (masked)</th>
+          <th>Uses</th><th>Created</th><th>Status</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        ${keys.map((k) => `
+          <tr>
+            <td><strong>${esc(k.name)}</strong>${k.note ? `<br><span style="color:var(--muted);font-size:11px">${esc(k.note)}</span>` : ''}</td>
+            <td style="color:var(--muted)">${esc(k.owner || '—')}</td>
+            <td><code style="font-size:11px;color:var(--acc2)">${esc(k.key)}</code></td>
+            <td>${k.useCount}</td>
+            <td style="font-size:11px;color:var(--muted)">${new Date(k.createdAt).toLocaleDateString()}</td>
+            <td><span class="badge badge-${k.active ? 'active' : 'revoked'}">${k.active ? 'Active' : 'Revoked'}</span></td>
+            <td>${k.active ? `<button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="revokeKey('${k.id}','${esc(k.name)}')">Revoke</button>` : ''}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+// ── Create key ────────────────────────────────────────────────────────────────
+async function createKey() {
+  const name  = document.getElementById('keyName').value.trim();
+  const owner = document.getElementById('keyOwner').value.trim();
+  const note  = document.getElementById('keyNote').value.trim();
+  if (!name) { flash('Key name is required.'); return; }
+
+  const btn = document.getElementById('createBtn');
+  btn.disabled = true; btn.textContent = 'Creating…';
+
+  try {
+    const res  = await apiFetch('POST', '/api/keys', { name, owner, note });
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.error || 'Failed');
+
+    _newKey = data.key;
+    document.getElementById('newKeyText').textContent = _newKey;
+
+    // Generate embed snippet
+    document.getElementById('embedSnippet').innerHTML = buildSnippet(_newKey);
+
+    document.getElementById('keyModal').classList.add('open');
+    document.getElementById('keyName').value  = '';
+    document.getElementById('keyOwner').value = '';
+    document.getElementById('keyNote').value  = '';
+    loadKeys();
+  } catch (e) {
+    flash('❌ ' + e.message, 3000);
+  } finally {
+    btn.disabled = false; btn.textContent = '🔑 Generate API Key';
+  }
+}
+
+// ── Revoke key ────────────────────────────────────────────────────────────────
+async function revokeKey(id, name) {
+  if (!confirm(`Revoke key "${name}"?\nAny site using this key will lose access immediately.`)) return;
+  try {
+    await apiFetch('DELETE', `/api/keys/${id}`);
+    flash(`✅ Key "${name}" revoked.`);
+    loadKeys();
+  } catch (e) {
+    flash('❌ ' + e.message);
+  }
+}
+
+// ── Modal helpers ─────────────────────────────────────────────────────────────
+function closeModal() { document.getElementById('keyModal').classList.remove('open'); }
+
+function copyKey() {
+  copy(_newKey);
+  flash('🔑 API key copied!');
+}
+
+function copyEmbed() {
+  const raw = document.getElementById('embedSnippet').innerText;
+  copy(raw);
+  flash('📋 Embed snippet copied!');
+}
+
+function copyWsUrl() {
+  copy(_wsUrl);
+  flash('✅ WebSocket URL copied!');
+}
+
+// ── Build snippet ─────────────────────────────────────────────────────────────
+function buildSnippet(key) {
+  const wsUrl = _wsUrl;
+  return `<span class="cmt">&lt;!-- Paste before &lt;/body&gt; --&gt;</span>
+<span class="tag">&lt;script</span>
+  <span class="attr">src</span>=<span class="str">"https://your-cdn.com/widget.js"</span>
+  <span class="attr">data-ws-url</span>=<span class="str">"${esc(wsUrl)}"</span>
+  <span class="attr">data-api-key</span>=<span class="str">"${esc(key)}"</span>
+  <span class="attr">data-position</span>=<span class="str">"bottom-right"</span>
+  <span class="attr">data-theme</span>=<span class="str">"dark"</span>
+<span class="tag">&gt;&lt;/script&gt;</span>`;
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+async function apiFetch(method, path, body) {
+  return fetch(path, {
+    method,
+    headers: {
+      'Content-Type':    'application/json',
+      'x-admin-secret':  _secret,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+function copy(text) {
+  navigator.clipboard?.writeText(text).catch(() => {});
+}
+
+function flash(msg, ms = 2500) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), ms);
+}
+
+function esc(str) {
+  return String(str || '')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>

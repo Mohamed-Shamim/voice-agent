@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Voice Widget Test</title>
+    <style>
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        margin: 0;
+        padding: 20px;
+        background: #f5f5f5;
+      }
+      .container {
+        max-width: 800px;
+        margin: 0 auto;
+        background: white;
+        padding: 30px;
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+      }
+      h1 {
+        color: #333;
+        margin-bottom: 10px;
+      }
+      .subtitle {
+        color: #666;
+        margin-bottom: 20px;
+      }
+      .info-box {
+        background: #e3f2fd;
+        border-left: 4px solid #2196f3;
+        padding: 15px;
+        margin: 20px 0;
+        border-radius: 4px;
+        color: #1976d2;
+      }
+      .code-block {
+        background: #f5f5f5;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        padding: 15px;
+        overflow-x: auto;
+        font-family: "Courier New", monospace;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .api-key {
+        background: #fff3cd;
+        border-left: 4px solid #ffc107;
+        padding: 15px;
+        margin: 20px 0;
+        border-radius: 4px;
+        color: #856404;
+      }
+      button {
+        background: #2196f3;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        margin: 10px 0;
+      }
+      button:hover {
+        background: #1976d2;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🎤 Voice Widget Test</h1>
+      <p class="subtitle">
+        Check the bottom-right corner for the floating voice widget button
+      </p>
+
+      <div class="info-box">
+        <strong>✅ Widget Status:</strong> The voice widget should appear as a
+        floating button in the bottom-right corner. Click it to start using the
+        voice interface.
+      </div>
+
+      <div
+        style="
+          background: #f9f9f9;
+          padding: 20px;
+          border-radius: 8px;
+          margin: 20px 0;
+        "
+      >
+        <h3 style="margin-top: 0">How to Integrate the Widget</h3>
+        <p>Add these two lines to your HTML <code>&lt;body&gt;</code> tag:</p>
+        <div class="code-block">
+          &lt;!-- Load the Voice Widget --&gt;<br />
+          &lt;script src="http://localhost:3002/widget.js"&gt;&lt;/script&gt;<br />
+          &lt;div id="voice-widget"
+          data-api-key="YOUR_API_KEY_HERE"&gt;&lt;/div&gt;
+        </div>
+      </div>
+
+      <div class="api-key">
+        <strong>📌 Important:</strong> Replace
+        <code>YOUR_API_KEY_HERE</code> with your actual API key from the
+        dashboard.
+        <br />
+        <strong>Current Test Key:</strong>
+        <code>sk_live_048931776b9b48f1baa4a9a9722fd4e310ecb9eb6adba579</code>
+      </div>
+
+      <h3>Test Content</h3>
+      <p>
+        This page demonstrates the Voice Widget integration. The widget provides
+        a voice interface for your application with speech-to-text, language
+        model processing, and text-to-speech capabilities.
+      </p>
+
+      <h3>Features</h3>
+      <ul>
+        <li>Real-time speech recognition</li>
+        <li>Natural language processing</li>
+        <li>Voice response generation</li>
+        <li>Floating button interface</li>
+      </ul>
+
+      <button
+        onclick="
+          alert(
+            'Voice widget loaded and ready! Click the floating button in the bottom-right corner.',
+          )
+        "
+      >
+        Check Widget Status
+      </button>
+    </div>
+
+    <!-- Load the Voice Widget -->
+    <script
+      src="http://localhost:3002/widget.js"
+      data-ws-url="ws://localhost:3002/voice"
+      data-api-key="sk_live_048931776b9b48f1baa4a9a9722fd4e310ecb9eb6adba579"
+    ></script>
+    <div id="voice-widget"></div>
+  </body>
+</html>

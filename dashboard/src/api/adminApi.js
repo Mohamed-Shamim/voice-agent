@@ -1,0 +1,58 @@
+import { API_URL, ADMIN_SECRET } from "../config";
+
+const headers = {
+  "Content-Type": "application/json",
+  "x-admin-secret": ADMIN_SECRET,
+};
+
+class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request(endpoint, options = {}) {
+  const url = `${API_URL}${endpoint}`;
+  const config = {
+    ...options,
+    headers: {
+      ...headers,
+      ...options.headers,
+    },
+  };
+
+  try {
+    const response = await fetch(url, config);
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new ApiError(
+        error.message || `API error: ${response.statusText}`,
+        response.status,
+      );
+    }
+
+    const data = await response.json();
+    return data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(error.message || "Network error", 0);
+  }
+}
+
+export const adminApi = {
+  keys: {
+    list: () => request("/api/keys"),
+    create: (name) =>
+      request("/api/keys", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      }),
+    delete: (id) =>
+      request(`/api/keys/${id}`, {
+        method: "DELETE",
+      }),
+    count: () => request("/api/keys/count"),
+  },
+};

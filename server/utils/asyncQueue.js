@@ -1,3 +1,7 @@
+/**
+ * AsyncQueue — async iterable FIFO queue with proper cleanup.
+ * Used to pipe data between async generators across the STT→LLM→TTS pipeline.
+ */
 export class AsyncQueue {
   constructor() {
     this.resolvers = [];
@@ -16,21 +20,32 @@ export class AsyncQueue {
   }
 
   end() {
+    if (this.isEnded) return;
     this.isEnded = true;
-    if (this.resolvers.length > 0) {
-      const resolve = this.resolvers.shift();
-      resolve({ done: true });
-    } else {
-      this.promises.push(Promise.resolve({ done: true }));
+    // Flush all pending waiters with done:true
+    while (this.resolvers.length > 0) {
+      this.resolvers.shift()({ done: true });
+    }
+    this.promises.push(Promise.resolve({ done: true }));
+  }
+
+  /**
+   * Reset — immediately terminates all current and future consumers.
+   * Call this on interruption to unblock any awaiting `for await` loops.
+   */
+  reset() {
+    this.promises = [];
+    this.isEnded = true;
+    while (this.resolvers.length > 0) {
+      this.resolvers.shift()({ done: true });
     }
   }
 
   clear() {
     this.promises = [];
-    // We don't clear resolvers as those are pending awaits that need a result (usually an interruption)
+    // Don't touch resolvers — they're live awaits that need resolution
   }
 
-  // Manual next() support
   async next() {
     if (this.promises.length > 0) {
       const p = this.promises.shift();
@@ -38,9 +53,7 @@ export class AsyncQueue {
       return res.done ? null : res.value;
     }
     return new Promise((resolve) => {
-      this.resolvers.push((res) => {
-        resolve(res.done ? null : res.value);
-      });
+      this.resolvers.push((res) => resolve(res.done ? null : res.value));
     });
   }
 
@@ -49,9 +62,8 @@ export class AsyncQueue {
       next: () => {
         if (this.promises.length > 0) {
           return this.promises.shift();
-        } else {
-          return new Promise((resolve) => this.resolvers.push(resolve));
         }
+        return new Promise((resolve) => this.resolvers.push(resolve));
       },
     };
   }
