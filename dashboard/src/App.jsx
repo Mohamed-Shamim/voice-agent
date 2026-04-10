@@ -1,13 +1,14 @@
 import React, { useState, useContext, useEffect } from "react";
 import { Navbar } from "./components/Navbar";
 import { Layout } from "./components/Layout";
-import { Dashboard } from "./pages/Dashboard";
+// import { Dashboard } from "./pages/Dashboard";
 import { ApiKeys } from "./pages/ApiKeys";
 import { Demo } from "./pages/Demo";
 import { Install } from "./pages/Install";
 import AppContext from "./context/AppContext";
 import { useApiKeys } from "./hooks/useApiKeys";
 import "./index.css";
+import Dashboard from "./pages/Dashboard";
 
 function Router() {
   const [currentPage, setCurrentPage] = useState("dashboard");
