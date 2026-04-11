@@ -1,3 +1,4 @@
+import React, { useContext } from "react";
 import {
   Mic,
   Bell,
@@ -15,9 +16,10 @@ import {
   Link,
   Cpu,
   MoreHorizontal,
-  PenSquare,
 } from "lucide-react";
+import AppContext from "../context/AppContext";
 import { ThreeBackground } from "../components/ThreeBackground";
+import { BackgroundWaves } from "../components/BackgroundWaves";
 
 // --- Reusable UI Components ---
 
@@ -51,42 +53,7 @@ const Badge = ({ children, active }) => (
 );
 
 // --- Data ---
-
-const agents = [
-  {
-    name: "Ava",
-    role: "Sales Agent",
-    desc: "Persuasive sales assistant",
-    img: "https://i.pravatar.cc/150?img=5",
-    tones: ["Friendly", "Professional", "Aggressive sales"],
-    activeTone: "Friendly",
-    convos: "325",
-    primaryAction: "test",
-  },
-  {
-    name: "Milo",
-    role: "Customer Support",
-    desc: "OpenAI",
-    img: "https://i.pravatar.cc/150?img=11",
-    tones: ["Supportive", "Calm", "Empathetic"],
-    activeTone: "Supportive",
-    convos: "540",
-    primaryAction: "edit",
-    hasProviderIcon: true,
-  },
-  {
-    name: "Ethan",
-    role: "Website Greeter",
-    desc: "Deepgram MPC",
-    img: "https://i.pravatar.cc/150?img=12",
-    tones: ["Conversational", "Helpful"],
-    activeTone: "Conversational",
-    convos: "245",
-    primaryAction: "edit",
-    hasProviderIcon: true,
-  },
-];
-
+// Static mock data for display when empty or for tags
 const capabilities = [
   {
     icon: Star,
@@ -140,9 +107,20 @@ const activities = [
 
 // --- Main Page Component ---
 
-export default function App() {
+export default function VoiceAgents() {
+  const context = useContext(AppContext);
+  
+  // Robust check for context
+  if (!context) {
+    console.error("VoiceAgents must be used within an AppProvider");
+    return null;
+  }
+
+  const { agents, deleteAgent, loading, setCurrentPage } = context;
+
   return (
     <div className="min-h-screen bg-[#0B0A1F] text-white font-sans overflow-x-hidden selection:bg-purple-500/30">
+      <BackgroundWaves />
       {/* Background Ambient Gradients & ThreeJS */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         {/* Soft cosmic waves approximation - keep as base */}
@@ -172,7 +150,10 @@ export default function App() {
               needs.
             </p>
           </div>
-          <button className="flex items-center gap-2 bg-gradient-to-r from-purple-500 to-fuchsia-500 hover:from-purple-400 hover:to-fuchsia-400 px-5 py-2.5 rounded-xl text-sm font-medium shadow-[0_0_20px_rgba(232,121,249,0.3)] transition-all whitespace-nowrap border border-white/20">
+          <button 
+            onClick={() => setCurrentPage("setup")}
+            className="flex items-center gap-2 bg-gradient-to-r from-purple-500 to-fuchsia-500 hover:from-purple-400 hover:to-fuchsia-400 px-5 py-2.5 rounded-xl text-sm font-medium shadow-[0_0_20px_rgba(232,121,249,0.3)] transition-all whitespace-nowrap border border-white/20"
+          >
             <Plus size={18} />
             New AI Agent
           </button>
@@ -204,105 +185,106 @@ export default function App() {
         </GlassCard>
 
         {/* --- Agent Cards Grid --- */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-          {agents.map((agent, i) => (
-            <GlassCard
-              key={i}
-              className="p-5 flex flex-col group hover:border-purple-500/30 transition-colors"
+        {loading.agents ? (
+          <div className="flex justify-center items-center h-48">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-purple-500"></div>
+          </div>
+        ) : agents.length === 0 ? (
+          <GlassCard className="p-12 text-center mb-8">
+            <div className="w-16 h-16 bg-purple-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
+               <Mic size={24} className="text-purple-400" />
+            </div>
+            <h3 className="text-xl font-medium mb-2">No Agents Found</h3>
+            <p className="text-purple-200/50 mb-6">Create your first AI voice agent to get started.</p>
+            <button 
+                onClick={() => setCurrentPage("setup")}
+                className="bg-purple-600 hover:bg-purple-500 px-6 py-2 rounded-xl"
             >
-              {/* Header Info */}
-              <div className="flex justify-between items-start mb-4">
-                <div className="flex items-center gap-4">
-                  <div className="relative">
-                    <img
-                      src={agent.img}
-                      alt={agent.name}
-                      className="w-12 h-12 rounded-full border-2 border-purple-500/30 object-cover"
-                    />
-                    {/* Subtle glow behind avatar */}
-                    <div className="absolute inset-0 bg-purple-500/20 rounded-full blur-md -z-10"></div>
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold text-white tracking-wide">
-                      {agent.name}
-                    </h3>
-                    <div className="text-sm text-purple-200/60 leading-tight mt-0.5">
-                      <p className="font-medium text-purple-100">
-                        {agent.role}
-                      </p>
-                      <p className="flex items-center gap-1 mt-0.5 text-xs">
-                        {agent.hasProviderIcon && (
-                          <div className="w-3 h-3 rounded-full border border-purple-400/50 flex items-center justify-center bg-white/5">
-                            <div className="w-1.5 h-1.5 bg-purple-400 rounded-full"></div>
-                          </div>
-                        )}
-                        {agent.desc}
-                      </p>
+                Create Agent
+            </button>
+          </GlassCard>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            {agents.map((agent) => (
+              <GlassCard
+                key={agent.id}
+                className="p-5 flex flex-col group hover:border-purple-500/30 transition-colors"
+              >
+                {/* Header Info */}
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-4">
+                    <div className="relative">
+                      <img
+                        src={agent.img || `https://ui-avatars.com/api/?name=${agent.name}&background=4C1D95&color=fff`}
+                        alt={agent.name}
+                        className="w-12 h-12 rounded-full border-2 border-purple-500/30 object-cover"
+                      />
+                      {/* Subtle glow behind avatar */}
+                      <div className="absolute inset-0 bg-purple-500/20 rounded-full blur-md -z-10"></div>
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-semibold text-white tracking-wide">
+                        {agent.name}
+                      </h3>
+                      <div className="text-sm text-purple-200/60 leading-tight mt-0.5">
+                        <p className="font-medium text-purple-100">
+                          {agent.role}
+                        </p>
+                        <p className="flex items-center gap-1 mt-0.5 text-xs text-purple-200/40">
+                          {agent.useCase}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="flex gap-1.5">
-                  <button className="w-7 h-7 rounded bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-purple-200/70 hover:text-white transition-colors border border-white/5">
-                    <PenSquare size={13} />
-                  </button>
-                  <button className="w-7 h-7 rounded bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-purple-200/70 hover:text-white transition-colors border border-white/5">
-                    <Wand2 size={13} />
-                  </button>
-                </div>
-              </div>
-              {/* Tone Tags */}
-              <div className="mt-2 bg-white/[0.02] border border-white/[0.03] rounded-xl p-3">
-                <p className="text-xs text-purple-200/50 mb-2.5">Tone:</p>
-                <div className="flex flex-wrap gap-2">
-                  {agent.tones.map((tone, j) => (
-                    <Badge key={j} active={tone === agent.activeTone}>
-                      {tone}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-              <div className="flex-grow"></div> {/* Spacer */}
-              {/* Stats & Actions */}
-              <div className="mt-5 space-y-3">
-                {/* Row 1: Stats + Primary Action */}
-                <div className="flex items-center justify-between text-xs border-b border-white/[0.05] pb-3">
-                  <div className="flex items-center gap-1.5 text-purple-200/80">
-                    <CheckCircle2 size={14} className="text-purple-400" />
-                    <span className="font-semibold text-white">
-                      {agent.convos}
-                    </span>{" "}
-                    Convos This Month
-                  </div>
-
-                  {agent.primaryAction === "test" ? (
-                    <button className="flex items-center gap-1.5 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 px-3 py-1.5 rounded-lg text-purple-300 transition-colors">
-                      <Play size={12} className="fill-current" /> Test Agent
+                  <div className="flex gap-1.5">
+                    <button className="w-7 h-7 rounded bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-purple-200/70 hover:text-white transition-colors border border-white/5">
+                      <Edit2 size={13} />
                     </button>
-                  ) : (
-                    <div className="flex items-center gap-1 bg-white/[0.03] border border-white/[0.05] rounded-lg px-2 py-1">
-                      <button className="px-2 py-0.5 text-purple-200/70 hover:text-white flex items-center gap-1 transition-colors border-r border-white/10">
-                        <Edit2 size={12} /> Edit
-                      </button>
-                      <button className="px-2 py-0.5 text-purple-200/50 hover:text-red-400 transition-colors">
-                        <Trash2 size={12} />
-                      </button>
+                    <button 
+                        onClick={() => deleteAgent(agent.id)}
+                        className="w-7 h-7 rounded bg-white/[0.05] hover:bg-red-500/20 flex items-center justify-center text-purple-200/70 hover:text-red-400 transition-colors border border-white/5"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+                {/* Tone Tag */}
+                <div className="mt-2 bg-white/[0.02] border border-white/[0.03] rounded-xl p-3">
+                  <p className="text-xs text-purple-200/50 mb-2.5">Tone:</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge active={true}>
+                      {agent.tone}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="flex-grow"></div> {/* Spacer */}
+                {/* Actions */}
+                <div className="mt-5 space-y-3">
+                  <div className="flex items-center justify-between text-xs border-b border-white/[0.05] pb-3">
+                    <div className="flex items-center gap-1.5 text-purple-200/80">
+                      <CheckCircle2 size={14} className="text-purple-400" />
+                      Active Since {new Date(agent.createdAt).toLocaleDateString()}
                     </div>
-                  )}
-                </div>
 
-                {/* Row 2: Secondary Actions */}
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <GhostButton icon={Globe} className="py-2.5">
-                    Setup Website
-                  </GhostButton>
-                  <GhostButton icon={Code} className="py-2.5">
-                    &lt;/&gt; Connect API
-                  </GhostButton>
+                    <button className="flex items-center gap-1.5 bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/30 px-3 py-1.5 rounded-lg text-purple-300 transition-colors">
+                        <Play size={12} className="fill-current" /> Test
+                    </button>
+                  </div>
+
+                  {/* Secondary Actions */}
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <GhostButton icon={Globe} className="py-2.5">
+                      Setup
+                    </GhostButton>
+                    <GhostButton icon={Code} className="py-2.5">
+                      Connect
+                    </GhostButton>
+                  </div>
                 </div>
-              </div>
-            </GlassCard>
-          ))}
-        </div>
+              </GlassCard>
+            ))}
+          </div>
+        )}
 
         {/* --- Bottom Section (Capabilities + Activity) --- */}
         <div className="grid grid-cols-1 lg:grid-cols-[1.8fr_1fr] gap-6">

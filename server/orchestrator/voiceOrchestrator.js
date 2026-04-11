@@ -26,7 +26,9 @@ export class VoiceOrchestrator {
     this.isAITalking  = false;
     this.aiStartTime  = 0;
     this.abortController = new AbortController();
+    this.sttAbortController = new AbortController(); // Added for STT lifecycle management
     this.activeLLMQueue  = null; // tracks current active LLM queue for reuse
+    this.lastAIEndTime   = 0;    // Added to track buffered playback for interruptions
 
     // ── Conversation history ────────────────────────────────────────────────────
     // Each entry: { role: 'user'|'assistant', content: string }
@@ -74,6 +76,7 @@ export class VoiceOrchestrator {
   cleanup() {
     console.log('[Orchestrator] Cleaning up session.');
     this._abortAIPipeline();
+    this.sttAbortController.abort(); // Unblocks STT stream and triggers Deepgram disconnect
     this.audioQueue.reset(); // unblocks STT feed loop
     this.audioBuffer.clear();
   }
@@ -85,7 +88,7 @@ export class VoiceOrchestrator {
   async runSTTPipeline() {
     console.log('[Orchestrator] STT pipeline started.');
     // STT is always listening — it has its own internal abort (via audioQueue.reset on cleanup)
-    const sttSignal = new AbortController().signal;
+    const sttSignal = this.sttAbortController.signal;
     try {
       for await (const event of this._adapters.stt.stream(this.audioQueue, sttSignal)) {
         if (event.type === 'PARTIAL_TRANSCRIPT') {
@@ -106,8 +109,11 @@ export class VoiceOrchestrator {
     const now = Date.now();
 
     // ── Interruption detection ─────────────────────────────────────────────────
-    // Only interrupt if AI has been talking > 500ms (avoids false positives on greeting)
-    if (this.isAITalking && now - this.aiStartTime > 500) {
+    // Interrupt if AI is currently talking OR has finished within the last 3s (buffered playback)
+    const isRecentAI = this.isAITalking || (now - this.lastAIEndTime < 3000);
+    const hasStartedLongEnough = now - this.aiStartTime > 500;
+
+    if (isRecentAI && hasStartedLongEnough) {
       console.log('[Orchestrator] ⚡ Interruption detected — stopping AI output.');
       this._abortAIPipeline();
       this._sendJSON({ type: 'INTERRUPT' });
@@ -218,6 +224,7 @@ export class VoiceOrchestrator {
 
         this.isAITalking  = false;
         this.activeLLMQueue = null;
+        this.lastAIEndTime = Date.now();
         this._sendJSON({ type: 'AI_DONE' });
       }
     }
@@ -259,6 +266,7 @@ export class VoiceOrchestrator {
     } finally {
       if (!signal.aborted) {
         this.isAITalking  = false;
+        this.lastAIEndTime = Date.now();
         this._sendJSON({ type: 'AI_DONE' });
         console.log('[Orchestrator] 👋 Greeting complete.');
       }

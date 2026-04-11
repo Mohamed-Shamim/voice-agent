@@ -24,6 +24,7 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import * as THREE from "three";
+import { BackgroundWaves } from "../components/BackgroundWaves";
 
 // --- MOCK DATA ---
 const chartData = [
@@ -285,60 +286,6 @@ const ThreeBackground = () => {
   );
 };
 
-const Header = () => (
-  <header className="flex items-center justify-between py-5 px-8 relative z-10 border-b border-white/5">
-    <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-full bg-gradient-to-br from-purple-500 to-pink-500 flex items-center justify-center">
-        <Mic className="w-4 h-4 text-white" />
-      </div>
-      <span className="text-white font-semibold text-lg tracking-wide">
-        Instantly make your website talk
-      </span>
-    </div>
-
-    <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
-      <a
-        href="#"
-        className={`${TEXT_MUTED} hover:text-white transition-colors`}
-      >
-        Dashboard
-      </a>
-      <a href="#" className="text-white border-b-2 border-purple-500 pb-1">
-        Usage
-      </a>
-      <a
-        href="#"
-        className={`${TEXT_MUTED} hover:text-white transition-colors`}
-      >
-        Agents
-      </a>
-      <a
-        href="#"
-        className={`${TEXT_MUTED} hover:text-white transition-colors`}
-      >
-        Setup Wizard
-      </a>
-    </nav>
-
-    <div className="flex items-center gap-6">
-      <button className={`${TEXT_MUTED} hover:text-white transition-colors`}>
-        <Bell className="w-5 h-5" />
-      </button>
-      <div className="flex items-center gap-2 cursor-pointer">
-        <img
-          src="https://i.pravatar.cc/150?img=68"
-          alt="Admin"
-          className="w-8 h-8 rounded-full border border-white/20"
-        />
-        <span className="text-white text-sm font-medium">Admin</span>
-      </div>
-      <button className="px-5 py-2 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-sm font-medium hover:opacity-90 transition-opacity shadow-[0_0_15px_rgba(147,51,234,0.4)]">
-        Upgrade
-      </button>
-    </div>
-  </header>
-);
-
 const StatCard = ({
   icon: Icon,
   title,
@@ -398,12 +345,11 @@ export default function Usage() {
   return (
     <div className="min-h-screen bg-[#0B0A1F] font-sans overflow-x-hidden selection:bg-purple-500/30 relative">
       <ThreeBackground />
+      <BackgroundWaves />
 
       {/* Base Gradients (Fallback/Enhancement to ThreeJS) */}
       <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-[#2A145A] via-[#0B0A1F] to-[#0B0A1F] -z-10" />
       <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_bottom_left,_var(--tw-gradient-stops))] from-[#1A103D] via-transparent to-transparent -z-10" />
-
-      <Header />
 
       <main className="max-w-[1600px] mx-auto p-6 md:p-8 relative z-10 space-y-8">
         {/* Page Header */}

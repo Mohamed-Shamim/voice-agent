@@ -166,7 +166,7 @@ export const ThreeBackground = () => {
   return (
     <div
       ref={mountRef}
-      className="absolute inset-0 z-0 pointer-events-none opacity-60 mix-blend-screen"
+      className="absolute inset-0 z-[10] pointer-events-none opacity-60 mix-blend-screen"
     />
   );
 };

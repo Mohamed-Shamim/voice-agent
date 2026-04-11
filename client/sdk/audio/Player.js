@@ -1,9 +1,12 @@
 export class Player {
-  constructor() {
+  constructor({ onStatusChange } = {}) {
     this.audioContext = new (
       window.AudioContext || window.webkitAudioContext
     )();
     this.queue = Promise.resolve();
+    this.onStatusChange = onStatusChange;
+    this.isPlaying = false;
+    this._activeNodes = 0;
   }
 
   async feed(pcmBuffer, sampleRate = 16000) {
@@ -20,12 +23,26 @@ export class Player {
     audioBuffer.getChannelData(0).set(float32Array);
 
     this.queue = this.queue.then(() => {
+      if (!this.isPlaying) {
+        this.isPlaying = true;
+        this.onStatusChange?.(true);
+      }
+      this._activeNodes++;
+
       const source = this.audioContext.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(this.audioContext.destination);
       source.start();
+
       return new Promise((resolve) => {
-        source.onended = resolve;
+        source.onended = () => {
+          this._activeNodes--;
+          if (this._activeNodes === 0) {
+            this.isPlaying = false;
+            this.onStatusChange?.(false);
+          }
+          resolve();
+        };
       });
     });
     return this.queue;
@@ -38,7 +55,8 @@ export class Player {
   }
 
   destroy() {
-    this.audioContext.close();
+    this.audioContext?.close();
     this.audioContext = null;
+    this.isPlaying = false;
   }
 }

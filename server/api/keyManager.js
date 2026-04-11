@@ -1,70 +1,43 @@
 /**
- * API Key Manager
- *
- * Handles generation, validation, listing, and revocation of API keys.
- * Keys are stored in `data/api-keys.json` so they survive server restarts.
- *
- * Key format: sk_live_<32 random hex chars>
- * Example:    sk_live_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
+ * API Key Manager (SQL Version)
+ * handles generation, validation, listing, and revocation of API keys in Neon PostgreSQL.
  */
 
-import fs   from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { randomBytes }   from 'crypto';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_FILE = path.resolve(__dirname, '../../data/api-keys.json');
-
-// ── Persistence helpers ──────────────────────────────────────────────────────
-
-function _load() {
-  try {
-    if (!fs.existsSync(DATA_FILE)) return {};
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-  } catch {
-    return {};
-  }
-}
-
-function _save(store) {
-  const dir = path.dirname(DATA_FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(store, null, 2), 'utf8');
-}
-
-// In-memory cache (synced to disk on every write)
-let _store = _load();
-
-// ── Public API ───────────────────────────────────────────────────────────────
+import { randomBytes } from "crypto";
+import { query } from "./db.js";
 
 /**
  * Generate a new API key.
  * @param {{ name: string, owner?: string, note?: string }} meta
  * @returns {{ key: string, id: string, name: string, createdAt: string }}
  */
-export function createApiKey({ name = 'Unnamed', owner = '', note = '' } = {}) {
-  const raw = randomBytes(24).toString('hex');      // 48 hex chars
+export async function createApiKey({
+  name = "Unnamed",
+  owner = "",
+  note = "",
+} = {}) {
+  const raw = randomBytes(24).toString("hex"); // 48 hex chars
   const key = `sk_live_${raw}`;
-  const id  = randomBytes(8).toString('hex');       // short unique ID
+  const id = randomBytes(8).toString("hex"); // short unique ID
+  const now = new Date();
 
-  const record = {
+  await query(
+    `INSERT INTO api_keys (id, name, key_hash, owner, note, active, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, name, key, owner, note, true, now],
+  );
+
+  console.log(`[KeyManager] Created key "${name}" (${id})`);
+
+  return {
     id,
     name,
     owner,
     note,
     key,
-    active:    true,
-    createdAt: new Date().toISOString(),
-    lastUsed:  null,
-    useCount:  0,
+    active: true,
+    createdAt: now.toISOString(),
   };
-
-  _store[key] = record;
-  _save(_store);
-
-  console.log(`[KeyManager] Created key "${name}" (${id})`);
-  return record;
 }
 
 /**
@@ -72,29 +45,52 @@ export function createApiKey({ name = 'Unnamed', owner = '', note = '' } = {}) {
  * @param {string} key
  * @returns {{ valid: boolean, record?: object, reason?: string }}
  */
-export function validateApiKey(key) {
-  if (!key) return { valid: false, reason: 'No API key provided' };
+export async function validateApiKey(key) {
+  if (!key) return { valid: false, reason: "No API key provided" };
 
-  const record = _store[key];
-  if (!record)         return { valid: false, reason: 'Key not found' };
-  if (!record.active)  return { valid: false, reason: 'Key is revoked' };
+  const res = await query("SELECT * FROM api_keys WHERE key_hash = $1", [key]);
 
-  // Update usage stats (async write to avoid blocking WS handshake)
-  record.lastUsed = new Date().toISOString();
-  record.useCount += 1;
-  setImmediate(() => _save(_store));
+  if (res.rowCount === 0) return { valid: false, reason: "Key not found" };
 
-  return { valid: true, record };
+  const record = res.rows[0];
+  if (!record.active) return { valid: false, reason: "Key is revoked" };
+
+  // Update usage stats (fire and forget update)
+  query(
+    "UPDATE api_keys SET last_used = $1, use_count = use_count + 1 WHERE id = $2",
+    [new Date(), record.id],
+  ).catch((err) =>
+    console.error("[KeyManager] Failed to update stats:", err.message),
+  );
+
+  return {
+    valid: true,
+    record: {
+      ...record,
+      createdAt: record.created_at,
+      lastUsed: record.last_used,
+      useCount: record.use_count,
+    },
+  };
 }
 
 /**
  * List all API keys (keys masked for safety).
  * @returns {Array}
  */
-export function listApiKeys() {
-  return Object.values(_store).map((r) => ({
-    ...r,
-    key: maskKey(r.key),   // never expose full key in list endpoint
+export async function listApiKeys() {
+  const res = await query("SELECT * FROM api_keys ORDER BY created_at DESC");
+
+  return res.rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    owner: r.owner,
+    note: r.note,
+    key: maskKey(r.key_hash),
+    active: r.active,
+    createdAt: r.created_at,
+    lastUsed: r.last_used,
+    useCount: r.use_count,
   }));
 }
 
@@ -103,26 +99,29 @@ export function listApiKeys() {
  * @param {string} id
  * @returns {boolean}
  */
-export function revokeApiKey(id) {
-  const record = Object.values(_store).find((r) => r.id === id);
-  if (!record) return false;
-  record.active = false;
-  _save(_store);
-  console.log(`[KeyManager] Revoked key "${record.name}" (${id})`);
-  return true;
+export async function revokeApiKey(id) {
+  const res = await query("UPDATE api_keys SET active = false WHERE id = $1", [
+    id,
+  ]);
+  if (res.rowCount > 0) {
+    console.log(`[KeyManager] Revoked key (${id})`);
+    return true;
+  }
+  return false;
 }
 
 /**
  * Get count of active keys.
  */
-export function getKeyCount() {
-  return Object.values(_store).filter((r) => r.active).length;
+export async function getKeyCount() {
+  const res = await query("SELECT COUNT(*) FROM api_keys WHERE active = true");
+  return parseInt(res.rows[0].count, 10);
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 export function maskKey(key) {
   // Show first 12 chars + masked middle + last 4: sk_live_a1b2...3d4e
-  if (!key || key.length < 16) return '***';
-  return key.slice(0, 16) + '...' + key.slice(-4);
+  if (!key || key.length < 16) return "***";
+  return key.slice(0, 16) + "..." + key.slice(-4);
 }

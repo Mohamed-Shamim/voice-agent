@@ -27,11 +27,19 @@ export class VoiceClient {
     this.transport = null;
     this.transcriptBuffer = "";
     this.isConnected = false;
+    this.isSpeaking = false;
     this.isRunning = false;
+    this.messages = [];
     this.pendingConfig = {};
     this.configUpdateTimer = null;
 
-    this.player = new Player();
+    this.player = new Player({
+      onStatusChange: (isPlaying) => {
+        this.isSpeaking = isPlaying;
+        this.events.emit(isPlaying ? "speech-start" : "speech-end");
+      }
+    });
+    
     this.recorder = new Recorder({
       onAudioData: (data) => this.sendAudioData(data),
     });
@@ -70,8 +78,7 @@ export class VoiceClient {
   }
 
   on(event, fn) {
-    this.events.on(event, fn);
-    return this;
+    return this.events.on(event, fn);
   }
 
   off(event, fn) {
@@ -121,6 +128,7 @@ export class VoiceClient {
     this.isRunning = false;
     this.isConnected = false;
     this.events.emit("stop");
+    this.events.emit("disconnect");
     this.plugins.emit("onDestroy", {});
     return this;
   }
@@ -137,6 +145,7 @@ export class VoiceClient {
       if (this.isConnected) {
         this.transport.patchConfig(this.pendingConfig);
       }
+      this.configUpdateTimer = null;
       this.pendingConfig = {};
     }, 120);
 
@@ -194,14 +203,15 @@ export class VoiceClient {
     switch (message.type) {
       case "PARTIAL_TRANSCRIPT":
         this.transcriptBuffer = message.payload;
-        this.events.emit("partialTranscript", message.payload);
+        this.events.emit("transcript:partial", message.payload);
         await this.plugins.emit("onTranscript", {
           transcript: message.payload,
           partial: true,
         });
         break;
       case "FINAL_TRANSCRIPT":
-        this.events.emit("finalTranscript", message.payload);
+        this.messages.push({ role: "user", text: message.payload });
+        this.events.emit("transcript:final", message.payload);
         await this.plugins.emit("onTranscript", {
           transcript: message.payload,
           partial: false,
@@ -249,7 +259,8 @@ export class VoiceClient {
     };
 
     await this.middleware.run(ctx);
-    this.events.emit("response", ctx.response);
+    this.messages.push({ role: "assistant", text: ctx.response });
+    this.events.emit("response:final", ctx.response);
     await this.plugins.emit("onResponse", ctx);
   }
 

@@ -14,6 +14,11 @@ export async function* STTStream(audioIterable, abortSignal) {
 
   const deepgram = new DeepgramClient(process.env.DEEPGRAM_API_KEY);
   const resultQueue = new AsyncQueue();
+  
+  if (abortSignal?.aborted) {
+    resultQueue.end();
+    return;
+  }
 
   // Create a live transcription connection
   const connection = await deepgram.listen.v1.createConnection({
@@ -65,29 +70,38 @@ export async function* STTStream(audioIterable, abortSignal) {
   // Task to feed audio chunks from our iterable into Deepgram
   const audioFeedTask = (async () => {
     try {
+      if (abortSignal?.aborted) return;
+
       // Wait for connection to open before sending data
-      await connection.waitForOpen();
+      // We don't await indefinitely if aborted
+      await Promise.race([
+        connection.waitForOpen(),
+        new Promise((_, reject) => {
+          if (abortSignal?.aborted) reject(new Error("Aborted"));
+          abortSignal?.addEventListener("abort", () => reject(new Error("Aborted")), { once: true });
+        })
+      ]);
 
       for await (const chunk of audioIterable) {
-        if (abortSignal?.aborted) {
-          console.log("[STT] Audio feed aborted by signal.");
-          break;
-        }
+        if (abortSignal?.aborted) break;
 
-        // Deepgram Live supports raw Buffer or ArrayBuffer
+        // Ensure connection is still open before sending
+        // The SDK doesn't expose readyState directly in a standard way always, 
+        // but we can catch send errors.
         connection.sendMedia(chunk);
       }
     } catch (err) {
-      console.error("[STT] Error during audio feeding:", err);
+      if (err.message !== "Aborted") {
+        console.error("[STT] Error during audio feeding:", err);
+      }
     } finally {
-      // Gracefully tell Deepgram we are done after a small safety window
-      setTimeout(() => {
-        try {
-          connection.sendFinalize({ type: "Finalize" });
-        } catch (e) {
-          // Connection might already be closed
-        }
-      }, 500);
+      // Gracefully tell Deepgram we are done
+      try {
+        // Only finalize if we actually connected and aren't aborted in a way that closed the socket
+        connection.sendFinalize({ type: "Finalize" }); 
+      } catch (e) {
+        // Connection might already be closed or was never opened
+      }
     }
   })();
 

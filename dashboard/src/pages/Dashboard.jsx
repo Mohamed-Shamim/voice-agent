@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useContext } from "react";
+import AppContext from "../context/AppContext";
 import {
   Mic,
   Bell,
@@ -25,6 +26,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { ThreeBackground } from "../components/ThreeBackground";
+import { BackgroundWaves } from "../components/BackgroundWaves";
 
 // --- MOCK DATA ---
 const chartData = [
@@ -109,71 +111,50 @@ const GradientButton = ({ children, className = "" }) => (
   </button>
 );
 
-// --- MAIN LAYOUT COMPONENTS ---
-const Navbar = () => (
-  <nav className="flex items-center justify-between py-4 px-6 border-b border-white/10 bg-[#0B0A1F]/80 backdrop-blur-md sticky top-0 z-50">
-    <div className="flex items-center gap-3">
-      <div className="p-2 bg-violet-600/20 rounded-lg border border-violet-500/30">
-        <Mic className="w-5 h-5 text-violet-400" />
-      </div>
-      <span className="font-semibold text-lg text-white">
-        Instantly make your website talk
-      </span>
-    </div>
+const StatsSection = () => {
+  const { agents, apiKeys } = useContext(AppContext);
+  
+  const stats = [
+    { label: "Total API Keys", value: apiKeys.length, icon: Key, color: "text-violet-400" },
+    {
+      label: "Voice Agents",
+      value: agents.length,
+      icon: MessageSquare,
+      color: "text-fuchsia-400",
+    },
+    {
+      label: "Minutes Used",
+      value: "1,240", // Placeholder for actual usage
+      icon: Clock,
+      color: "text-purple-400",
+    },
+    {
+      label: "Active Keys",
+      value: apiKeys.filter(k => k.active).length,
+      icon: Zap,
+      color: "text-pink-400",
+    },
+  ];
 
-    <div className="hidden md:flex items-center gap-8 text-sm text-gray-400">
-      <a href="#" className="text-white border-b-2 border-violet-500 pb-1">
-        Dashboard
-      </a>
-      <a href="#" className="hover:text-white transition-colors">
-        Usage
-      </a>
-      <a href="#" className="hover:text-white transition-colors">
-        Agents
-      </a>
-      <a href="#" className="hover:text-white transition-colors">
-        Setup Wizard
-      </a>
-    </div>
-
-    <div className="flex items-center gap-5">
-      <button className="relative text-gray-400 hover:text-white transition-colors">
-        <Bell className="w-5 h-5" />
-        <span className="absolute top-0 right-0 w-2 h-2 bg-pink-500 rounded-full"></span>
-      </button>
-      <div className="flex items-center gap-2">
-        <img
-          src="https://ui-avatars.com/api/?name=Admin&background=8B5CF6&color=fff"
-          alt="User"
-          className="w-8 h-8 rounded-full"
-        />
-        <span className="text-sm text-gray-200">Admin</span>
-      </div>
-      <GradientButton className="px-4 py-2 text-sm shadow-[0_0_15px_rgba(168,85,247,0.4)]">
-        Upgrade
-      </GradientButton>
-    </div>
-  </nav>
-);
-
-const StatsSection = () => (
-  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-    {statsData.map((stat, idx) => (
-      <GlassCard
-        key={idx}
-        className="p-4 flex items-center justify-between group hover:bg-white/10 transition-colors"
-      >
-        <div className="flex items-center gap-3">
-          <div className={`p-2 rounded-lg bg-white/5 ${stat.color}`}>
-            <stat.icon className="w-5 h-5" />
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      {stats.map((stat, idx) => (
+        <GlassCard
+          key={idx}
+          className="p-4 flex items-center justify-between group hover:bg-white/10 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className={`p-2 rounded-lg bg-white/5 ${stat.color}`}>
+              <stat.icon className="w-5 h-5" />
+            </div>
+            <span className="text-sm text-gray-400">{stat.label}</span>
           </div>
-          <span className="text-sm text-gray-400">{stat.label}</span>
-        </div>
-        <span className="text-xl font-bold text-white">{stat.value}</span>
-      </GlassCard>
-    ))}
-  </div>
-);
+          <span className="text-xl font-bold text-white">{stat.value}</span>
+        </GlassCard>
+      ))}
+    </div>
+  );
+};
 
 const HeroSection = () => (
   <GlassCard className="p-6 relative overflow-hidden group">
@@ -354,110 +335,125 @@ const ChartSection = () => (
   </GlassCard>
 );
 
-const ApiKeyManagement = () => (
-  <GlassCard className="overflow-hidden">
-    <div className="p-5 flex items-center justify-between border-b border-white/10 bg-white/[0.02]">
-      <h3 className="font-semibold text-white text-sm">API Key Management</h3>
-      <div className="flex items-center gap-8 text-xs text-gray-400">
-        <span>Created</span>
-        <span>Actions</span>
-        <button className="flex items-center gap-1 text-gray-300 hover:text-white bg-white/5 px-3 py-1.5 rounded-lg border border-white/10 transition-colors">
-          View All Keys <ChevronDown className="w-3 h-3 -rotate-90" />
-        </button>
-      </div>
-    </div>
+const ApiKeyManagement = () => {
+  const { apiKeys, deleteKey, setCurrentPage } = useContext(AppContext);
+  const displayKeys = apiKeys.slice(0, 5); // Show latest 5
 
-    <div className="p-5 flex items-center justify-between border-b border-white/5 hover:bg-white/5 transition-colors group">
-      <div className="flex items-center gap-3">
-        <span className="text-sm text-gray-300 font-mono bg-white/5 px-2 py-1 rounded">
-          sk_live_a47404...
-        </span>
-        <button className="text-violet-400 hover:text-violet-300">
-          <Copy className="w-3 h-3" />
-        </button>
-      </div>
-      <div className="flex items-center gap-10">
-        <span className="text-xs text-gray-400">My Test Key</span>
-        <span className="text-xs text-gray-400">04/12/2026</span>
-        <div className="flex items-center gap-3">
-          <button className="text-xs text-violet-400 hover:text-violet-300">
-            Edit
-          </button>
-          <span className="text-white/20">|</span>
-          <button className="text-xs text-pink-400 hover:text-pink-300">
-            Delete
+  return (
+    <GlassCard className="overflow-hidden">
+      <div className="p-5 flex items-center justify-between border-b border-white/10 bg-white/[0.02]">
+        <h3 className="font-semibold text-white text-sm">API Key Management</h3>
+        <div className="flex items-center gap-8 text-xs text-gray-400">
+          <span>Created</span>
+          <span>Actions</span>
+          <button 
+            onClick={() => setCurrentPage("keys")}
+            className="flex items-center gap-1 text-gray-300 hover:text-white bg-white/5 px-3 py-1.5 rounded-lg border border-white/10 transition-colors"
+          >
+            View All Keys <ChevronDown className="w-3 h-3 -rotate-90" />
           </button>
         </div>
-        <span className="text-xs text-gray-500 w-16 text-right">
-          3 mins ago
-        </span>
       </div>
-    </div>
 
-    <div className="p-5 flex items-center justify-between bg-black/20 hover:bg-white/5 transition-colors">
-      <div className="text-xs font-mono text-gray-400 overflow-hidden text-ellipsis whitespace-nowrap max-w-[50%]">
-        <span className="text-pink-400">&lt;script</span>{" "}
-        <span className="text-violet-300">src</span>
-        ="https://cdn.yourvoice.ai/widget.js"{" "}
-        <span className="text-violet-300">data-api-key</span>="sk_live_xxxx"
-        <span className="text-pink-400">&gt;&lt;/script&gt;</span>
-      </div>
-      <div className="flex items-center gap-10">
-        <span className="text-xs text-gray-400 invisible">My Test Key</span>
-        <span className="text-xs text-gray-400">04/12/2026</span>
-        <div className="flex items-center gap-3">
-          <button className="text-xs text-violet-400 hover:text-violet-300">
-            Edit
-          </button>
-          <span className="text-white/20">|</span>
-          <button className="text-xs text-pink-400 hover:text-pink-300">
-            Delete
-          </button>
-        </div>
-        <GradientButton className="px-4 py-1.5 text-xs">
-          Copy Script
-        </GradientButton>
-      </div>
-    </div>
-  </GlassCard>
-);
-
-const ActiveAgentsSidebar = () => (
-  <GlassCard className="p-5">
-    <div className="flex items-center justify-between mb-5">
-      <h3 className="font-semibold text-white">Active Voice Agents</h3>
-      <button className="text-gray-400 hover:text-white transition-colors">
-        <MoreHorizontal className="w-5 h-5" />
-      </button>
-    </div>
-    <div className="space-y-4 mb-6">
-      {activeAgents.map((agent, idx) => (
-        <div
-          key={idx}
-          className="flex items-center justify-between p-3 bg-white/5 rounded-xl border border-white/5 hover:border-white/10 transition-colors cursor-pointer group"
-        >
-          <div className="flex items-center gap-3">
-            <img
-              src={agent.avatar}
-              alt={agent.name}
-              className="w-10 h-10 rounded-full"
-            />
-            <div>
-              <p className="text-sm font-medium text-gray-200">{agent.name}</p>
-              <p className="text-xs text-gray-500">{agent.role}</p>
-            </div>
+      <div className="divide-y divide-white/5">
+        {displayKeys.length === 0 ? (
+          <div className="p-8 text-center">
+            <p className="text-gray-500 text-sm">No API keys found.</p>
           </div>
-          <span className="text-[10px] text-gray-400 uppercase tracking-wider">
-            {agent.provider}
-          </span>
-        </div>
-      ))}
-    </div>
-    <button className="w-full py-2.5 bg-white/5 hover:bg-white/10 text-sm text-gray-300 rounded-lg border border-white/10 transition-colors flex items-center justify-center gap-2">
-      Manage Agents <ChevronDown className="w-4 h-4 -rotate-90" />
-    </button>
-  </GlassCard>
-);
+        ) : (
+          displayKeys.map((key) => (
+            <div key={key.id} className="p-5 flex items-center justify-between hover:bg-white/5 transition-colors group">
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-gray-300 font-mono bg-white/5 px-2 py-1 rounded">
+                  {key.key}
+                </span>
+                <button 
+                   onClick={() => {
+                     navigator.clipboard.writeText(key.key);
+                     // Optional: notify success
+                   }}
+                   className="text-violet-400 hover:text-violet-300"
+                >
+                  <Copy className="w-3 h-3" />
+                </button>
+              </div>
+              <div className="flex items-center gap-10">
+                <span className="text-xs text-gray-400">{key.name}</span>
+                <span className="text-xs text-gray-400">
+                  {new Date(key.createdAt).toLocaleDateString()}
+                </span>
+                <div className="flex items-center gap-3">
+                  <button 
+                    onClick={() => deleteKey(key.id)}
+                    className="text-xs text-pink-400 hover:text-pink-300"
+                  >
+                    Revoke
+                  </button>
+                </div>
+                <span className="text-xs text-gray-500 w-16 text-right">
+                  Active
+                </span>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </GlassCard>
+  );
+};
+
+const ActiveAgentsSidebar = () => {
+  const { agents, setCurrentPage } = useContext(AppContext);
+  const displayAgents = agents.slice(0, 3); // Top 3
+
+  return (
+    <GlassCard className="p-5">
+      <div className="flex items-center justify-between mb-5">
+        <h3 className="font-semibold text-white">Active Voice Agents</h3>
+        <button 
+          onClick={() => setCurrentPage("agents")}
+          className="text-gray-400 hover:text-white transition-colors"
+        >
+          <MoreHorizontal className="w-5 h-5" />
+        </button>
+      </div>
+      <div className="space-y-4 mb-6">
+        {displayAgents.length === 0 ? (
+          <p className="text-xs text-gray-500 text-center py-4">No agents created yet.</p>
+        ) : (
+          displayAgents.map((agent, idx) => (
+            <div
+              key={agent.id}
+              className="flex items-center justify-between p-3 bg-white/5 rounded-xl border border-white/5 hover:border-white/10 transition-colors cursor-pointer group"
+              onClick={() => setCurrentPage("agents")}
+            >
+              <div className="flex items-center gap-3">
+                <img
+                  src={agent.img || `https://ui-avatars.com/api/?name=${agent.name}&background=4C1D95&color=fff`}
+                  alt={agent.name}
+                  className="w-10 h-10 rounded-full"
+                />
+                <div>
+                  <p className="text-sm font-medium text-gray-200">{agent.name}</p>
+                  <p className="text-xs text-gray-500">{agent.role}</p>
+                </div>
+              </div>
+              <span className="text-[10px] text-gray-400 uppercase tracking-wider">
+                {agent.tone}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+      <button 
+        onClick={() => setCurrentPage("agents")}
+        className="w-full py-2.5 bg-white/5 hover:bg-white/10 text-sm text-gray-300 rounded-lg border border-white/10 transition-colors flex items-center justify-center gap-2"
+      >
+        Manage Agents <ChevronDown className="w-4 h-4 -rotate-90" />
+      </button>
+    </GlassCard>
+  );
+};
 
 const RecentActivitySidebar = () => (
   <GlassCard className="p-5">
@@ -510,6 +506,7 @@ const SetupHelpSidebar = () => (
 export default function Dashboard() {
   return (
     <div className="min-h-screen  font-sans selection:bg-violet-500/30 relative overflow-hidden">
+      <BackgroundWaves />
       {/* Background Ambient Gradients & ThreeJS */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         {/* Soft cosmic waves approximation - keep as base */}

@@ -55,4 +55,22 @@ export const adminApi = {
       }),
     count: () => request("/api/keys/count"),
   },
+  agents: {
+    list: () => request("/api/agents"),
+    get: (id) => request(`/api/agents/${id}`),
+    create: (data) =>
+      request("/api/agents", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    update: (id, data) =>
+      request(`/api/agents/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    delete: (id) =>
+      request(`/api/agents/${id}`, {
+        method: "DELETE",
+      }),
+  },
 };
