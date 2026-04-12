@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import { setupVoiceGateway } from "./gateway/voiceGateway.js";
 import authRoutes from "./routes/auth.route.js";
 import adminRoutes from "./routes/admin.route.js";
+import brainRoutes from "./routes/brain.route.js";
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -21,6 +22,7 @@ app.use(cookieParser());
 
 // ── 2. API Routes ──────────────────────────────────────────────────────────
 app.use("/api/auth", authRoutes);
+app.use("/api/brain", brainRoutes);
 app.use("/api", adminRoutes);
 
 // ── 4. WebSocket Voice Gateway ─────────────────────────────────────────────

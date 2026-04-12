@@ -1,6 +1,9 @@
 import { resolveProviders, DEFAULTS } from '../adapters/registry.js';
 import { AsyncQueue } from '../utils/asyncQueue.js';
 import { RollingAudioBuffer } from '../utils/audioBuffer.js';
+import { IntentEngine } from '../services/intentEngine.js';
+import { KnowledgeService } from '../services/knowledge.service.js';
+import { createEmbedding } from '../services/embedding.js';
 
 const WS_OPEN = 1;
 const MAX_HISTORY_TURNS = 10; // rolling conversation window (user+assistant pairs)
@@ -138,27 +141,97 @@ export class VoiceOrchestrator {
 
       console.log(`[Orchestrator] 🎙 User said: "${userText}"`);
 
-      // Append to conversation history
-      this.history.push({ role: 'user', content: userText });
-      this._trimHistory();
-
       // Boot AI response pipeline
       this.isAITalking   = true;
       this.aiStartTime   = Date.now();
       this.abortController = new AbortController();
       this.activeLLMQueue  = new AsyncQueue();
 
-      this.runAIResponsePipeline(
-        [...this.history], // snapshot of history at invocation time
-        this.abortController.signal,
-      ).catch((err) => {
+      // We handle the orchestration async to not block turn-taking
+      this._routeAndRespond(userText).catch(err => {
         if (err.name !== 'AbortError') console.error('[Orchestrator] Pipeline error:', err.message);
       });
-
-      // Push the text event into LLM queue (triggers LLM start)
-      this.activeLLMQueue.push({ type: 'PARTIAL_TRANSCRIPT', text: userText, isFinal: true });
-      this.activeLLMQueue.end();
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // RAG & Intent Routing
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async _routeAndRespond(userText) {
+    const siteId = this.providerConfig.siteId;
+    let contextString = '';
+
+    // If siteId exists, trigger Intent Engine & Retrieval
+    if (siteId) {
+      const intentData = await IntentEngine.classify(userText);
+      
+      if (intentData.intent === 'product_search') {
+        const products = await KnowledgeService.searchProducts(siteId, intentData.filters?.category, intentData.filters?.name);
+        contextString = KnowledgeService.buildContextString(products, 'product');
+      } else if (intentData.intent !== 'navigation' && intentData.intent !== 'unknown') {
+        // Fallback or FAQ -> Vector Search RAG
+        const vector = await createEmbedding(userText);
+        const chunks = await KnowledgeService.searchSimilarChunks(vector, siteId);
+        contextString = KnowledgeService.buildContextString(chunks, 'semantic');
+      }
+    }
+
+    // Prepare contextualized user message
+    let finalUserContent = userText;
+    if (contextString) {
+      finalUserContent = `Website Context / Knowledge:\n${contextString}\n\nUser Question/Command: ${userText}`;
+    }
+
+    // Append to history
+    this.history.push({ role: 'user', content: finalUserContent });
+    this._trimHistory();
+
+    // Trigger LLM feed
+    this.runAIResponsePipeline(
+      [...this.history], 
+      this.abortController.signal
+    ).catch(err => {
+      if (err.name !== 'AbortError') console.error('[Orchestrator] LLM pipeline error:', err.message);
+    });
+
+    // We can also inform the LLM Queue about the raw input
+    this.activeLLMQueue.push({ type: 'PARTIAL_TRANSCRIPT', text: userText, isFinal: true });
+    this.activeLLMQueue.end();
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Auto-Greeting / Triggers
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async handleTrigger(triggerType) {
+    if (this.isAITalking || !this.providerConfig.siteId) return;
+
+    let sysPrompt = '';
+    if (triggerType === 'idle') {
+      sysPrompt = "The user has been idle. Offer help finding a product or answering questions.";
+    } else if (triggerType === 'returning_visitor') {
+      sysPrompt = "Welcome the returning visitor warmly.";
+    }
+
+    if (!sysPrompt) return;
+    console.log(`[Orchestrator] Auto-triggering: ${triggerType}`);
+
+    this.isAITalking = true;
+    this.aiStartTime = Date.now();
+    this.abortController = new AbortController();
+    this.activeLLMQueue = new AsyncQueue();
+
+    // Fabricate a background system prompt to jump-start conversation
+    const historySnapshot = [
+      ...this.history,
+      { role: 'system', content: `[AUTO TRIGGER EVENT]: ${sysPrompt}` }
+    ];
+
+    this.runAIResponsePipeline(historySnapshot, this.abortController.signal).catch(err => {
+      if (err.name !== 'AbortError') console.error('[Orchestrator] Trigger pipeline error:', err.message);
+    });
+    this.activeLLMQueue.end();
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

@@ -35,6 +35,7 @@ export function setupVoiceGateway(server) {
       llm: url.searchParams.get('llm') || DEFAULTS.llm,
       tts: url.searchParams.get('tts') || DEFAULTS.tts,
       greeting: url.searchParams.get('greeting') || '',
+      siteId: url.searchParams.get('siteId') || null,
     };
 
     const orchestrator = new VoiceOrchestrator(ws, config);
@@ -65,6 +66,12 @@ export function setupVoiceGateway(server) {
           case 'SET_PROVIDER':
             console.log('[Gateway] SET_PROVIDER:', data.providers);
             orchestrator.setProviders(data.providers || {});
+            break;
+          case 'CONTEXT_TRIGGER':
+            console.log(`[Gateway] CONTEXT_TRIGGER: ${data.trigger}`);
+            if (data.trigger) {
+              orchestrator.handleTrigger(data.trigger);
+            }
             break;
           default:
             console.log('[Gateway] Unknown command:', data.type);

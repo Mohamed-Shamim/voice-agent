@@ -19,13 +19,18 @@ export const signup = async (req, res) => {
       throw new Error("All fields are required");
 
     const existing = await query(
-      "SELECT id FROM public.users WHERE email = $1",
+      "SELECT id, is_verified FROM public.users WHERE email = $1",
       [email],
     );
+
+    let existingUser = null;
     if (existing.rowCount > 0) {
-      return res
-        .status(400)
-        .json({ success: false, message: "User already exists" });
+      existingUser = existing.rows[0];
+      if (existingUser.is_verified) {
+        return res
+          .status(400)
+          .json({ success: false, message: "User already exists." });
+      }
     }
 
     const passwordHash = await bcryptjs.hash(password, 10);
@@ -35,13 +40,21 @@ export const signup = async (req, res) => {
     const verificationTokenHash = hashToken(verificationToken);
     const expiry = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-    const result = await query(
-      `INSERT INTO public.users (email, password_hash, name, verification_token, verification_token_expires_at) 
-       VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name`,
-      [email, passwordHash, name, verificationTokenHash, expiry],
-    );
-
-    const user = result.rows[0];
+    let user;
+    if (existingUser) {
+      const result = await query(
+        `UPDATE public.users SET password_hash = $1, name = $2, verification_token = $3, verification_token_expires_at = $4 WHERE id = $5 RETURNING id, email, name`,
+        [passwordHash, name, verificationTokenHash, expiry, existingUser.id]
+      );
+      user = result.rows[0];
+    } else {
+      const result = await query(
+        `INSERT INTO public.users (email, password_hash, name, verification_token, verification_token_expires_at) 
+         VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name`,
+        [email, passwordHash, name, verificationTokenHash, expiry],
+      );
+      user = result.rows[0];
+    }
 
     console.log(
       `[Auth] Sending verification email to ${email} with code: ${verificationToken}`,
@@ -71,6 +84,13 @@ export const login = async (req, res) => {
       return res
         .status(401)
         .json({ success: false, message: "Invalid credentials" });
+    }
+
+    if (!user.is_verified) {
+      return res.status(403).json({ 
+        success: false, 
+        message: "Please verify your email before logging in." 
+      });
     }
 
     const { accessToken, refreshToken } = generateTokens(user.id);
@@ -178,7 +198,16 @@ export const checkAuth = async (req, res) => {
     );
     if (result.rowCount === 0) return res.status(404).json({ success: false });
 
-    res.json({ success: true, user: result.rows[0] });
+    const user = result.rows[0];
+    res.json({ 
+      success: true, 
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        isVerified: user.is_verified
+      }
+    });
   } catch (err) {
     res.status(500).json({ success: false });
   }
