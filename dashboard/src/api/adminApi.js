@@ -17,9 +17,10 @@ async function request(endpoint, options = {}) {
   const config = {
     ...options,
     headers: {
-      ...headers,
+      "Content-Type": "application/json",
       ...options.headers,
     },
+    credentials: "include",
   };
 
   try {

@@ -2,30 +2,25 @@ import { query } from './db.js';
 import { randomBytes } from 'crypto';
 
 /**
- * Agent Manager (SQL Version)
- * Handles storage of custom AI voice agents in Neon PostgreSQL.
+ * Create a new AI Voice Agent for a specific user.
  */
-
-/**
- * Create a new AI Voice Agent.
- */
-export async function createAgent({ name, role, useCase, voice, tone, instructions, img }) {
+export async function createAgent(userId, { name, role, useCase, voice, tone, instructions, img }) {
   const id = `agent_${randomBytes(6).toString('hex')}`;
   
   await query(
-    `INSERT INTO agents (id, name, role, use_case, voice, tone, instructions, img)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [id, name, role, useCase, voice, tone, instructions || '', img || '']
+    `INSERT INTO public.agents (id, user_id, name, role, use_case, voice, tone, instructions, img)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [id, userId, name, role, useCase, voice, tone, instructions || '', img || '']
   );
 
   return { id, name, role, useCase, voice, tone, instructions, img };
 }
 
 /**
- * List all agents.
+ * List all agents for a specific user.
  */
-export async function listAgents() {
-  const res = await query('SELECT * FROM agents ORDER BY created_at DESC');
+export async function listAgents(userId) {
+  const res = await query('SELECT * FROM public.agents WHERE user_id = $1 ORDER BY created_at DESC', [userId]);
   return res.rows.map(r => ({
     id: r.id,
     name: r.name,
@@ -40,10 +35,10 @@ export async function listAgents() {
 }
 
 /**
- * Get a specific agent by ID.
+ * Get a specific agent by ID and user_id.
  */
-export async function getAgent(id) {
-  const res = await query('SELECT * FROM agents WHERE id = $1', [id]);
+export async function getAgent(userId, id) {
+  const res = await query('SELECT * FROM public.agents WHERE id = $1 AND user_id = $2', [id, userId]);
   if (res.rowCount === 0) return null;
   const r = res.rows[0];
   return {
@@ -62,28 +57,28 @@ export async function getAgent(id) {
 /**
  * Delete an agent.
  */
-export async function deleteAgent(id) {
-  const res = await query('DELETE FROM agents WHERE id = $1', [id]);
+export async function deleteAgent(userId, id) {
+  const res = await query('DELETE FROM public.agents WHERE id = $1 AND user_id = $2', [id, userId]);
   return res.rowCount > 0;
 }
 
 /**
  * Update an agent.
  */
-export async function updateAgent(id, data) {
-  const res = await query('SELECT * FROM agents WHERE id = $1', [id]);
+export async function updateAgent(userId, id, data) {
+  const res = await query('SELECT * FROM public.agents WHERE id = $1 AND user_id = $2', [id, userId]);
   if (res.rowCount === 0) return null;
 
   const current = res.rows[0];
   const updated = { ...current, ...data, updated_at: new Date() };
 
   await query(
-    `UPDATE agents 
+    `UPDATE public.agents 
      SET name = $1, role = $2, use_case = $3, voice = $4, tone = $5, instructions = $6, img = $7, updated_at = $8
-     WHERE id = $9`,
+     WHERE id = $9 AND user_id = $10`,
     [
       updated.name, updated.role, updated.use_case, updated.voice, 
-      updated.tone, updated.instructions, updated.img, updated.updated_at, id
+      updated.tone, updated.instructions, updated.img, updated.updated_at, id, userId
     ]
   );
 

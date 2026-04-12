@@ -59,6 +59,9 @@ function readBody(req) {
 }
 
 function isAuthorized(req) {
+  // Check if authenticated via Neon Auth (JWT)
+  if (req.user) return true;
+
   const secret = process.env.ADMIN_SECRET;
   if (!secret) {
     const ip = req.socket?.remoteAddress || "";

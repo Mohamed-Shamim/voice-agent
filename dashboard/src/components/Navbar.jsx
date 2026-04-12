@@ -1,10 +1,12 @@
-import { Bell } from "lucide-react";
-import React from "react";
+import { Bell, LogOut } from "lucide-react";
+import React, { useContext } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import AppContext from "../context/AppContext";
 
 export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user, logout } = useContext(AppContext);
   const currentPath = location.pathname.substring(1) || "dashboard";
 
   const navItems = [
@@ -56,16 +58,38 @@ export function Navbar() {
               <span className="absolute top-0 right-0 w-2 h-2 bg-fuchsia-500 rounded-full"></span>
             </button>
             <div className="flex items-center gap-3">
-              <img
-                src="https://i.pravatar.cc/150?img=68"
-                alt="Admin"
-                className="w-8 h-8 rounded-full border border-purple-500/50"
-              />
-              <span className="text-sm font-medium hidden sm:block">Admin</span>
+              {user ? (
+                <>
+                  <div className="flex flex-col items-end hidden sm:flex">
+                    <span className="text-sm font-bold text-gray-900 dark:text-white leading-none">
+                      {user.name || "User"}
+                    </span>
+                    <span className="text-[10px] text-gray-500 font-medium">
+                      {user.email}
+                    </span>
+                  </div>
+                  <img
+                    src={user.image || "https://i.pravatar.cc/150?img=68"}
+                    alt="Profile"
+                    className="w-10 h-10 rounded-xl border-2 border-indigo-500/30 p-0.5 shadow-lg"
+                  />
+                  <button
+                    onClick={logout}
+                    className="ml-2 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 p-2 rounded-xl transition-all border border-red-500/20 group"
+                    title="Logout"
+                  >
+                    <LogOut size={18} className="group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                </>
+              ) : (
+                <button 
+                  onClick={() => navigate('/signin')}
+                  className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-6 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-blue-500/20 transition-all border border-white/10"
+                >
+                  Sign In
+                </button>
+              )}
             </div>
-            <button className="bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 px-5 py-2 rounded-full text-sm font-semibold shadow-[0_0_20px_rgba(124,58,237,0.3)] transition-all border border-white/10">
-              Upgrade
-            </button>
           </div>
         </div>
       </div>

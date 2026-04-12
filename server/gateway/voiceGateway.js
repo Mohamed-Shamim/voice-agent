@@ -1,17 +1,8 @@
 import { WebSocketServer } from 'ws';
+import jwt from 'jsonwebtoken';
 import { VoiceOrchestrator } from '../orchestrator/voiceOrchestrator.js';
 import { PROVIDERS, DEFAULTS } from '../adapters/registry.js';
-import { validateApiKey }     from '../api/keyManager.js';
 
-/**
- * VoiceGateway — WebSocket transport layer.
- *
- * On connection:
- *  1. Extract ?api_key= from URL
- *  2. Validate against key store (skip if AUTH_DISABLED=true in .env)
- *  3. Reject with 4401 close code if invalid
- *  4. Create VoiceOrchestrator and begin session
- */
 export function setupVoiceGateway(server) {
   const wss = new WebSocketServer({ server, path: '/voice' });
 
@@ -21,18 +12,19 @@ export function setupVoiceGateway(server) {
     const clientId = `${req.socket.remoteAddress}:${req.socket.remotePort}`;
     const url      = new URL(req.url, 'ws://localhost');
 
-    // ── API Key Auth ────────────────────────────────────────────────────────
+    // ── JWT / Token Auth ───────────────────────────────────────────────────
     if (authEnabled) {
-      const apiKey = url.searchParams.get('api_key') || '';
-      const { valid, reason } = validateApiKey(apiKey);
-
-      if (!valid) {
-        console.warn(`[Gateway] ❌ Rejected ${clientId} — ${reason}`);
-        ws.close(4401, reason || 'Unauthorized');
+      const token = url.searchParams.get('token') || '';
+      
+      try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        req.userId = decoded.userId;
+        console.log(`[Gateway] ✅ Authenticated ${clientId} (User: ${req.userId})`);
+      } catch (err) {
+        console.warn(`[Gateway] ❌ Auth failed for ${clientId}: ${err.message}`);
+        ws.close(4401, 'Unauthorized');
         return;
       }
-
-      console.log(`[Gateway] ✅ Authenticated ${clientId}`);
     } else {
       console.log(`[Gateway] ⚠️  Auth disabled. Client connected: ${clientId}`);
     }

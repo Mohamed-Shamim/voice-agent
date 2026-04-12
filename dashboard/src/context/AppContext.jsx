@@ -1,53 +1,123 @@
 import React, { createContext, useState, useCallback, useEffect } from "react";
+import { authApi } from "../api/authApi";
 import { adminApi } from "../api/adminApi";
 
 const AppContext = createContext();
 
 export function AppProvider({ children }) {
-  const [selectedKey, setSelectedKey] = useState(null);
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [notification, setNotification] = useState(null);
-  const [currentPage, setCurrentPage] = useState("dashboard");
-
-  // --- Real Data State ---
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  
   const [agents, setAgents] = useState([]);
   const [apiKeys, setApiKeys] = useState([]);
   const [loading, setLoading] = useState({ agents: false, keys: false });
+  const [notification, setNotification] = useState(null);
+  const [currentPage, setCurrentPage] = useState("dashboard");
 
   const notify = useCallback((message, type = "success") => {
     setNotification({ message, type });
     setTimeout(() => setNotification(null), 3000);
   }, []);
 
+  // --- Auth Actions ---
+  const checkAuth = useCallback(async () => {
+    try {
+      const data = await authApi.checkAuth();
+      setUser(data.user);
+      setIsAuthenticated(true);
+    } catch (err) {
+      setUser(null);
+      setIsAuthenticated(false);
+    } finally {
+      setIsCheckingAuth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    checkAuth();
+  }, [checkAuth]);
+
+  const signupAction = async (email, password, name) => {
+    try {
+      await authApi.signup({ email, password, name });
+      notify("Registration successful! Please verify your email.");
+      return true;
+    } catch (err) {
+      notify(err.message, "error");
+      return false;
+    }
+  };
+
+  const loginAction = async (email, password) => {
+    try {
+      const data = await authApi.login({ email, password });
+      setUser(data.user);
+      setIsAuthenticated(true);
+      notify("Welcome back!");
+      return true;
+    } catch (err) {
+      notify(err.message, "error");
+      return false;
+    }
+  };
+
+  const logoutAction = async () => {
+    try {
+      await authApi.logout();
+      setUser(null);
+      setIsAuthenticated(false);
+      notify("Logged out successfully");
+    } catch (err) {
+      notify("Logout failed", "error");
+    }
+  };
+
+  const verifyEmail = async (token) => {
+    try {
+      await authApi.verifyEmail(token);
+      notify("Email verified successfully!");
+      if (user) setUser({ ...user, isVerified: true });
+      return true;
+    } catch (err) {
+      notify(err.message, "error");
+      return false;
+    }
+  };
+
   // --- Data Fetching ---
   const fetchAgents = useCallback(async () => {
+    if (!isAuthenticated) return;
     setLoading(prev => ({ ...prev, agents: true }));
     try {
       const data = await adminApi.agents.list();
       setAgents(data.agents || []);
     } catch (err) {
-      notify("Failed to load agents: " + err.message, "error");
+      if (err.status !== 401) notify("Failed to load agents: " + err.message, "error");
     } finally {
       setLoading(prev => ({ ...prev, agents: false }));
     }
-  }, [notify]);
+  }, [isAuthenticated, notify]);
 
   const fetchKeys = useCallback(async () => {
+    if (!isAuthenticated) return;
     setLoading(prev => ({ ...prev, keys: true }));
     try {
       const data = await adminApi.keys.list();
       setApiKeys(data.keys || []);
     } catch (err) {
-      notify("Failed to load API keys: " + err.message, "error");
+      if (err.status !== 401) notify("Failed to load API keys: " + err.message, "error");
     } finally {
       setLoading(prev => ({ ...prev, keys: false }));
     }
-  }, [notify]);
+  }, [isAuthenticated, notify]);
 
   useEffect(() => {
-    fetchAgents();
-    fetchKeys();
-  }, [fetchAgents, fetchKeys]);
+    if (isAuthenticated) {
+      fetchAgents();
+      fetchKeys();
+    }
+  }, [isAuthenticated, fetchAgents, fetchKeys]);
 
   // --- Actions ---
   const addAgent = async (agentData) => {
@@ -80,9 +150,9 @@ export function AppProvider({ children }) {
     try {
       const res = await adminApi.keys.create(name);
       if (res.success) {
-        fetchKeys(); // Refresh list to get masked keys
+        fetchKeys();
         notify("API key created!");
-        return res; // Return full key data
+        return res;
       }
     } catch (err) {
       notify("Failed to create key: " + err.message, "error");
@@ -105,14 +175,19 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider
       value={{
-        selectedKey,
-        setSelectedKey,
-        showCreateModal,
-        setShowCreateModal,
         notification,
         notify,
         currentPage,
         setCurrentPage,
+        logout: logoutAction,
+        login: loginAction,
+        signup: signupAction,
+        verifyEmail,
+        checkAuth,
+        user,
+        setUser,
+        isAuthenticated,
+        isCheckingAuth,
         // --- Data ---
         agents,
         apiKeys,
