@@ -5,6 +5,12 @@ import { randomBytes } from 'crypto';
  * Create a new AI Voice Agent for a specific user.
  */
 export async function createAgent(userId, { name, role, useCase, voice, tone, instructions, img }) {
+  // Check if an agent with the same name already exists for this user
+  const existing = await query('SELECT id FROM public.agents WHERE user_id = $1 AND name = $2', [userId, name]);
+  if (existing.rowCount > 0) {
+    throw new Error('You already have an agent with this name. Please choose a unique name.');
+  }
+
   const id = `agent_${randomBytes(6).toString('hex')}`;
   
   await query(

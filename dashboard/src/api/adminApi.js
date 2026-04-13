@@ -1,4 +1,5 @@
 import { API_URL, ADMIN_SECRET } from "../config";
+import { authApi } from "./authApi";
 
 const headers = {
   "Content-Type": "application/json",
@@ -12,7 +13,7 @@ class ApiError extends Error {
   }
 }
 
-async function request(endpoint, options = {}) {
+async function request(endpoint, options = {}, isRetry = false) {
   const url = `${API_URL}${endpoint}`;
   const config = {
     ...options,
@@ -24,7 +25,20 @@ async function request(endpoint, options = {}) {
   };
 
   try {
-    const response = await fetch(url, config);
+    let response = await fetch(url, config);
+
+    if (response.status === 401 && !isRetry) {
+      // Token expired, try refreshing
+      try {
+        await authApi.refreshToken();
+        // Retry original request once
+        response = await fetch(url, config);
+      } catch (refreshError) {
+        // Refresh failed, user needs to login again
+        // Could dispatch an event here to force UI logout if desired
+        throw new ApiError("Session expired. Please log in again.", 401);
+      }
+    }
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));

@@ -26,7 +26,20 @@ export const authApi = {
   signup: (userData) => authRequest("/signup", { method: "POST", body: userData }),
   login: (credentials) => authRequest("/login", { method: "POST", body: credentials }),
   logout: () => authRequest("/logout", { method: "POST" }),
-  checkAuth: () => authRequest("/check-auth"),
+  
+  checkAuth: async () => {
+    try {
+      return await authRequest("/check-auth");
+    } catch (error) {
+      try {
+        await authRequest("/refresh-token", { method: "POST" });
+        return await authRequest("/check-auth");
+      } catch (refreshErr) {
+        throw error;
+      }
+    }
+  },
+
   verifyEmail: (token) => authRequest("/verify-email", { method: "POST", body: { token } }),
   refreshToken: () => authRequest("/refresh-token", { method: "POST" }),
   forgotPassword: (email) => authRequest("/forgot-password", { method: "POST", body: { email } }),

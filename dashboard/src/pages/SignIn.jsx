@@ -3,6 +3,7 @@ import { Eye, EyeOff, Mail, Lock, ArrowRight, Code, Globe } from "lucide-react";
 import { useNavigate, Link } from "react-router-dom";
 import AppContext from "../context/AppContext";
 import { BackgroundWaves } from "../components/BackgroundWaves";
+import { API_URL } from "../config";
 
 const SignIn = () => {
   const navigate = useNavigate();
@@ -37,20 +38,7 @@ const SignIn = () => {
 
   const handleOAuthLogin = (provider) => {
     notify(`Redirecting to ${provider} login...`);
-
-    // Simulate social login success for now
-    setTimeout(() => {
-      login(
-        {
-          id: "user_oauth",
-          name: `${provider} User`,
-          email: `user@${provider}.com`,
-          image: "https://i.pravatar.cc/150?u=oauth",
-        },
-        "oauth_token_xyz",
-      );
-      navigate("/dashboard");
-    }, 1000);
+    window.location.href = `${API_URL}/api/auth/signin/${provider}`;
   };
 
   return (

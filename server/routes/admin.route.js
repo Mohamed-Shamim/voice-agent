@@ -39,6 +39,15 @@ router.post('/keys', async (req, res) => {
   }
 });
 
+router.get('/keys/count', async (req, res) => {
+  try {
+    const keys = await listApiKeys(req.userId);
+    res.json({ activeKeys: keys.filter(k => k.active).length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.delete('/keys/:id', async (req, res) => {
   try {
     const ok = await revokeApiKey(req.userId, req.params.id);

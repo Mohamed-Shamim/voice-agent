@@ -24,22 +24,25 @@ Return ONLY JSON matching this schema exactly:
     try {
       // Use the fast mini model to keep routing latency extremely low (typically <300ms)
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: "gpt-4o",
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: userText }
+          { role: "user", content: userText },
         ],
         response_format: { type: "json_object" },
         max_tokens: 150,
-        temperature: 0.0 // strict deterministic output
+        temperature: 0.0, // strict deterministic output
       });
 
       const parsed = JSON.parse(response.choices[0].message.content);
       console.log(`[IntentEngine] Classified "${userText}" ->`, parsed);
       return parsed;
     } catch (error) {
-      console.error("[IntentEngine] Classification failed, falling back to unknown:", error.message);
+      console.error(
+        "[IntentEngine] Classification failed, falling back to unknown:",
+        error.message,
+      );
       return { intent: "unknown", filters: {} };
     }
-  }
+  },
 };

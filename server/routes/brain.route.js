@@ -11,7 +11,7 @@ const router = express.Router();
 function normalizeUrl(rawUrl) {
   try {
     const url = new URL(rawUrl);
-    return `${url.protocol}//${url.hostname}${url.pathname === '/' ? '' : url.pathname}`;
+    return `${url.protocol}//${url.host}${url.pathname === '/' ? '' : url.pathname}`;
   } catch (e) {
     return rawUrl;
   }

@@ -1,5 +1,11 @@
 import React, { useContext } from "react";
-import { Routes, Route, useNavigate, useLocation, Navigate } from "react-router-dom";
+import {
+  Routes,
+  Route,
+  useNavigate,
+  useLocation,
+  Navigate,
+} from "react-router-dom";
 import { Navbar } from "./components/Navbar";
 import AppContext from "./context/AppContext";
 import { useApiKeys } from "./hooks/useApiKeys";
@@ -27,30 +33,30 @@ function DashboardWrapper() {
 
 // Redirect authenticated users away from auth pages
 const RedirectAuthenticatedUser = ({ children }) => {
-	const { isAuthenticated, user } = useContext(AppContext);
+  const { isAuthenticated, user } = useContext(AppContext);
 
-	if (isAuthenticated && user?.isVerified) {
-		return <Navigate to='/' replace />;
-	}
+  if (isAuthenticated && user?.isVerified) {
+    return <Navigate to="/" replace />;
+  }
 
-	return children;
+  return children;
 };
 
 // Protect routes that require authentication
 const ProtectRoute = ({ children }) => {
-	const { isAuthenticated, user, isCheckingAuth } = useContext(AppContext);
+  const { isAuthenticated, user, isCheckingAuth } = useContext(AppContext);
 
   if (isCheckingAuth) return <LoadingScreen />;
 
-	if (!isAuthenticated) {
-		return <Navigate to='/signin' replace />;
-	}
+  if (!isAuthenticated) {
+    return <Navigate to="/signin" replace />;
+  }
 
-	if (!user?.isVerified) {
-		return <Navigate to='/verify-email' replace />;
-	}
+  if (!user?.isVerified) {
+    return <Navigate to="/verify-email" replace />;
+  }
 
-	return children;
+  return children;
 };
 
 const LoadingScreen = () => (
@@ -67,38 +73,41 @@ function DashboardLayout() {
   const navItems = [
     { id: "dashboard", label: "Overview", path: "/dashboard" },
     { id: "keys", label: "API Keys", path: "/keys" },
-    { id: "usage", label: "Usage", path: "/usage" },
-    { id: "agents", label: "Agents", path: "/agents" },
     { id: "demo", label: "Live Demo", path: "/demo" },
-    { id: "sdk", label: "SDK Demo", path: "/sdk" },
     { id: "install", label: "Documentation", path: "/install" },
   ];
+
+  const showSecondaryNav = ["dashboard", "keys", "demo", "install"].includes(currentPath);
 
   return (
     <>
       <Navbar />
-      <nav className="bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm border-b border-gray-200 dark:border-gray-800 sticky top-16 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex gap-4">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => navigate(item.path)}
-                className={`relative px-2 py-4 font-semibold text-sm transition-all duration-300 ${
-                  currentPath === item.id || (item.id === "dashboard" && currentPath === "dashboard")
-                    ? "text-blue-600 dark:text-blue-400"
-                    : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-                }`}
-              >
-                {item.label}
-                {(currentPath === item.id || (item.id === "dashboard" && currentPath === "dashboard")) && (
-                  <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full animate-in fade-in zoom-in duration-300" />
-                )}
-              </button>
-            ))}
+      {showSecondaryNav && (
+        <nav className="bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm border-b border-gray-200 dark:border-gray-800 sticky top-16 z-40">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex gap-4">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => navigate(item.path)}
+                  className={`relative px-2 py-4 font-semibold text-sm transition-all duration-300 ${
+                    currentPath === item.id ||
+                    (item.id === "dashboard" && currentPath === "dashboard")
+                      ? "text-blue-600 dark:text-blue-400"
+                      : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                  }`}
+                >
+                  {item.label}
+                  {(currentPath === item.id ||
+                    (item.id === "dashboard" && currentPath === "dashboard")) && (
+                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full animate-in fade-in zoom-in duration-300" />
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      </nav>
+        </nav>
+      )}
 
       <div className="pt-4">
         <Routes>
@@ -123,11 +132,39 @@ function Router() {
 
   return (
     <Routes>
-      <Route path="/signin" element={<RedirectAuthenticatedUser><SignIn /></RedirectAuthenticatedUser>} />
-      <Route path="/signup" element={<RedirectAuthenticatedUser><SignUp /></RedirectAuthenticatedUser>} />
+      <Route
+        path="/signin"
+        element={
+          <RedirectAuthenticatedUser>
+            <SignIn />
+          </RedirectAuthenticatedUser>
+        }
+      />
+      <Route
+        path="/signup"
+        element={
+          <RedirectAuthenticatedUser>
+            <SignUp />
+          </RedirectAuthenticatedUser>
+        }
+      />
       <Route path="/verify-email" element={<EmailVerificationPage />} />
-      <Route path="/forgot-password" element={<RedirectAuthenticatedUser><ForgotPasswordPage /></RedirectAuthenticatedUser>} />
-      <Route path="/reset-password/:token" element={<RedirectAuthenticatedUser><ResetPasswordPage /></RedirectAuthenticatedUser>} />
+      <Route
+        path="/forgot-password"
+        element={
+          <RedirectAuthenticatedUser>
+            <ForgotPasswordPage />
+          </RedirectAuthenticatedUser>
+        }
+      />
+      <Route
+        path="/reset-password/:token"
+        element={
+          <RedirectAuthenticatedUser>
+            <ResetPasswordPage />
+          </RedirectAuthenticatedUser>
+        }
+      />
       <Route
         path="/*"
         element={
@@ -144,7 +181,9 @@ function Notification({ message, type }) {
   if (!message) return null;
   const bgColor = type === "error" ? "bg-red-500" : "bg-green-500";
   return (
-    <div className={`fixed top-4 right-4 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in`}>
+    <div
+      className={`fixed top-4 right-4 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in`}
+    >
       {message}
     </div>
   );

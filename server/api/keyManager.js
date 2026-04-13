@@ -53,7 +53,7 @@ export async function listApiKeys(userId) {
     name: r.name,
     owner: r.owner,
     note: r.note,
-    key: maskKey(r.key_hash),
+    key: r.key_hash, // Return the full key, frontend will mask it for display
     active: r.active,
     createdAt: r.created_at,
     lastUsed: r.last_used,
