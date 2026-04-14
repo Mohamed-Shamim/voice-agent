@@ -1,15 +1,18 @@
-import { pool } from '../api/db.js';
+import { pool } from "../api/db.js";
 
 async function initBrainDb() {
-  console.log('🔄 Initializing Auto Website Brain Database...');
+  console.log("🔄 Initializing Auto Website Brain Database...");
 
   try {
     // Enable pgvector extension
     try {
-      await pool.query('CREATE EXTENSION IF NOT EXISTS vector;');
+      await pool.query("CREATE EXTENSION IF NOT EXISTS vector;");
       console.log('✅ Extension "vector" enabled.');
     } catch (err) {
-      console.log('⚠️ Could not create extension "vector". Note: This requires superuser privileges or a supported host (like Neon/Supabase). Error:', err.message);
+      console.log(
+        '⚠️ Could not create extension "vector". Note: This requires superuser privileges or a supported host (like Neon/Supabase). Error:',
+        err.message,
+      );
     }
 
     // 1. websites
@@ -76,9 +79,9 @@ async function initBrainDb() {
     `);
     console.log('✅ Table "faqs" created.');
 
-    console.log('🎉 Brain DB initialization complete!');
+    console.log("🎉 Brain DB initialization complete!");
   } catch (error) {
-    console.error('❌ Failed to initialize Brain DB:', error);
+    console.error("❌ Failed to initialize Brain DB:", error);
   } finally {
     process.exit(0);
   }

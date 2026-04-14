@@ -57,7 +57,11 @@ const SignUp = () => {
 
   const handleOAuthLogin = (provider) => {
     notify(`Redirecting to ${provider} sign up...`);
-    window.location.href = `${API_URL}/api/auth/signin/${provider}`;
+    const form = document.createElement("form");
+    form.action = `${API_URL}/api/auth/signin/${provider}`;
+    form.method = "POST";
+    document.body.appendChild(form);
+    form.submit();
   };
 
   return (

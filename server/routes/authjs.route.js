@@ -1,4 +1,5 @@
 import { ExpressAuth } from "@auth/express";
+import { skipCSRFCheck } from "@auth/core";
 import Google from "@auth/core/providers/google";
 import GitHub from "@auth/core/providers/github";
 import { query } from "../api/db.js";
@@ -21,7 +22,20 @@ export const authConfig = {
     strategy: "jwt",
   },
 
+  skipCSRFCheck: skipCSRFCheck,
+
   callbacks: {
+    async redirect({ url, baseUrl }) {
+      const clientUrl = process.env.CLIENT_URL || "http://localhost:5173";
+      if (url.startsWith("/")) {
+        return `${clientUrl}${url}`;
+      }
+      if (url.startsWith(clientUrl)) {
+        return url;
+      }
+      return `${clientUrl}/dashboard`;
+    },
+
     async signIn({ user, account }) {
       try {
         const { email, name } = user;
