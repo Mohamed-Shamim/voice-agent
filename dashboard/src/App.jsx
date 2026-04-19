@@ -7,6 +7,7 @@ import {
   Navigate,
 } from "react-router-dom";
 import { Navbar } from "./components/Navbar";
+import { Sidebar } from "./components/Sidebar";
 import AppContext from "./context/AppContext";
 import { useApiKeys } from "./hooks/useApiKeys";
 import "./index.css";
@@ -25,6 +26,7 @@ import SignUp from "./pages/SignUp";
 import EmailVerificationPage from "./pages/EmailVerificationPage";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/ResetPasswordPage";
+import { AnimatedBackground } from "./components/AnimatedSVGBackground";
 
 function DashboardWrapper() {
   const { count, loading } = useApiKeys();
@@ -66,63 +68,27 @@ const LoadingScreen = () => (
 );
 
 function DashboardLayout() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const currentPath = location.pathname.substring(1) || "dashboard";
-
-  const navItems = [
-    { id: "dashboard", label: "Overview", path: "/dashboard" },
-    { id: "keys", label: "API Keys", path: "/keys" },
-    { id: "demo", label: "Live Demo", path: "/demo" },
-    { id: "install", label: "Documentation", path: "/install" },
-  ];
-
-  const showSecondaryNav = ["dashboard", "keys", "demo", "install"].includes(currentPath);
-
   return (
-    <>
-      <Navbar />
-      {showSecondaryNav && (
-        <nav className="bg-white/50 dark:bg-gray-900/50 backdrop-blur-sm border-b border-gray-200 dark:border-gray-800 sticky top-16 z-40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="flex gap-4">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => navigate(item.path)}
-                  className={`relative px-2 py-4 font-semibold text-sm transition-all duration-300 ${
-                    currentPath === item.id ||
-                    (item.id === "dashboard" && currentPath === "dashboard")
-                      ? "text-blue-600 dark:text-blue-400"
-                      : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-                  }`}
-                >
-                  {item.label}
-                  {(currentPath === item.id ||
-                    (item.id === "dashboard" && currentPath === "dashboard")) && (
-                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full animate-in fade-in zoom-in duration-300" />
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </nav>
-      )}
+    <div className="flex flex-col min-h-screen">
+      <div className="flex flex-1">
+        <Sidebar title="Main Menu" />
 
-      <div className="pt-4">
-        <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<DashboardWrapper />} />
-          <Route path="/keys" element={<ApiKeys />} />
-          <Route path="/usage" element={<Usage />} />
-          <Route path="/agents" element={<VoiceAgents />} />
-          <Route path="/demo" element={<Demo />} />
-          <Route path="/sdk" element={<HeadlessDemo />} />
-          <Route path="/install" element={<Install />} />
-          <Route path="/wizard" element={<SetupWizard />} />
-        </Routes>
+        <main className="flex-1 overflow-y-auto">
+          <AnimatedBackground />
+          <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<DashboardWrapper />} />
+            <Route path="/keys" element={<ApiKeys />} />
+            <Route path="/usage" element={<Usage />} />
+            <Route path="/agents" element={<VoiceAgents />} />
+            <Route path="/demo" element={<Demo />} />
+            <Route path="/sdk" element={<HeadlessDemo />} />
+            <Route path="/install" element={<Install />} />
+            <Route path="/wizard" element={<SetupWizard />} />
+          </Routes>
+        </main>
       </div>
-    </>
+    </div>
   );
 }
 

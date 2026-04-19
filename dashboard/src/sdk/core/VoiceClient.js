@@ -9,6 +9,7 @@ import { Recorder } from "../audio/Recorder.js";
 const DEFAULT_CONFIG = {
   wsUrl: "",
   apiKey: "",
+  sessionId: "",
   llm: "gpt-4o",
   tts: "deepgram",
   voiceId: "default",
@@ -94,6 +95,7 @@ export class VoiceClient {
     this.transport = new WebSocketTransport({
       wsUrl: this.config.wsUrl,
       apiKey: this.config.apiKey,
+      sessionId: this.config.sessionId,
       stt: this.config.stt,
       llm: this.config.llm,
       tts: this.config.tts,

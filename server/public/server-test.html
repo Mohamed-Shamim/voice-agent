@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vami Voice Diagnostic Tool</title>
+    <style>
+      :root {
+        --p: #6366f1;
+        --bg: #020617;
+      }
+      body {
+        font-family: "Inter", system-ui, sans-serif;
+        background: var(--bg);
+        color: white;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        margin: 0;
+      }
+      .card {
+        background: #0f172a;
+        padding: 2.5rem;
+        border-radius: 2rem;
+        border: 1px solid #1e293b;
+        width: 450px;
+        text-align: center;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      }
+      h1 {
+        color: white;
+        font-size: 1.75rem;
+        margin-bottom: 0.25rem;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      .status-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        margin-bottom: 2rem;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        background: #64748b;
+        border-radius: 50%;
+      }
+      .dot.active {
+        background: #10b981;
+        box-shadow: 0 0 10px #10b981;
+      }
+      .status {
+        font-size: 0.75rem;
+        letter-spacing: 0.1em;
+        color: #64748b;
+        font-weight: bold;
+        text-transform: uppercase;
+      }
+      .btn {
+        background: var(--p);
+        color: white;
+        border: none;
+        padding: 1.25rem 2rem;
+        border-radius: 1rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        width: 100%;
+        font-size: 1rem;
+        position: relative;
+        overflow: hidden;
+      }
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 20px -5px rgba(99, 102, 241, 0.4);
+        filter: brightness(1.1);
+      }
+      .btn:active {
+        transform: translateY(0);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #log {
+        margin-top: 2rem;
+        text-align: left;
+        font-family: "JetBrains Mono", monospace;
+        font-size: 0.7rem;
+        color: #94a3b8;
+        height: 200px;
+        overflow-y: auto;
+        background: #020617;
+        padding: 1.25rem;
+        border-radius: 1rem;
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #1e293b;
+      }
+      .log-item {
+        margin-bottom: 0.5rem;
+        padding-left: 0.75rem;
+        border-left: 1px solid #334155;
+        opacity: 0.8;
+      }
+      .log-item.important {
+        color: var(--p);
+        opacity: 1;
+        border-left-color: var(--p);
+      }
+      .log-item.error {
+        color: #ef4444;
+        border-left-color: #ef4444;
+      }
+      .latency {
+        color: #10b981;
+        font-weight: bold;
+      }
+      .badge {
+        background: #1e293b;
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.5rem;
+        font-size: 0.6rem;
+        vertical-align: middle;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>vami Gateway Test <span class="badge">v2.8</span></h1>
+      <div class="status-container">
+        <div id="statusDot" class="dot"></div>
+        <div id="connectionStatus" class="status">Disconnected</div>
+      </div>
+
+      <input
+        type="text"
+        id="tokenInput"
+        placeholder="Paste Test Token Here"
+        style="
+          width: 100%;
+          padding: 1rem;
+          border-radius: 0.75rem;
+          border: 1px solid #1e293b;
+          background: #020617;
+          color: white;
+          margin-bottom: 1rem;
+          box-sizing: border-box;
+          font-family: monospace;
+          font-size: 0.7rem;
+        "
+      />
+
+      <button id="connectBtn" class="btn">Start Audio Quality Test</button>
+
+      <div id="log"></div>
+    </div>
+
+    <script>
+      // --- EMBEDDED PLAYER LOGIC (NO IMPORTS NEEDED) ---
+      class Player {
+        constructor() {
+          this.audioContext = new (
+            window.AudioContext || window.webkitAudioContext
+          )();
+          this.processor = null;
+          this.isReady = false;
+        }
+
+        async init() {
+          const outputSampleRate = this.audioContext.sampleRate;
+          const workletCode = `
+              class PlaybackProcessor extends AudioWorkletProcessor {
+                constructor() {
+                  super();
+                  this.buffer = new Float32Array(0);
+                  this.isPrebuffering = true;
+                  this.prebufferLimit = 5 * 320; 
+                  this.sourceSampleRate = 16000;
+                  this.outputSampleRate = ${outputSampleRate};
+                  this.resampleRatio = this.sourceSampleRate / this.outputSampleRate;
+                  this.resamplePhase = 0;
+                  this.port.onmessage = (e) => {
+                    if (e.data.type === 'AUDIO') {
+                      const newSamples = new Float32Array(e.data.samples);
+                      const combined = new Float32Array(this.buffer.length + newSamples.length);
+                      combined.set(this.buffer);
+                      combined.set(newSamples, this.buffer.length);
+                      this.buffer = combined;
+                      if (this.isPrebuffering && this.buffer.length >= this.prebufferLimit) this.isPrebuffering = false;
+                    } else if (e.data.type === 'CLEAR') {
+                      this.buffer = new Float32Array(0);
+                      this.isPrebuffering = true;
+                      this.resamplePhase = 0;
+                    }
+                  };
+                }
+                process(inputs, outputs) {
+                  const output = outputs[0][0];
+                  if (this.isPrebuffering) { output.fill(0); return true; }
+                  let localPhase = this.resamplePhase;
+                  for (let i = 0; i < output.length; i++) {
+                    const index = Math.floor(localPhase);
+                    const nextIndex = index + 1;
+                    if (nextIndex >= this.buffer.length) { output[i] = 0; continue; }
+                    const fraction = localPhase - index;
+                    output[i] = this.buffer[index] * (1 - fraction) + this.buffer[nextIndex] * fraction;
+                    localPhase += this.resampleRatio;
+                  }
+                  const consume = Math.floor(localPhase);
+                  if (consume > 0) {
+                    this.buffer = this.buffer.subarray(Math.min(consume, this.buffer.length));
+                    this.resamplePhase = localPhase - consume;
+                  } else { this.resamplePhase = localPhase; }
+                  if (this.buffer.length > 32000) this.buffer = this.buffer.subarray(this.buffer.length - 16000);
+                  return true;
+                }
+              }
+              registerProcessor('playback-processor', PlaybackProcessor);
+            `;
+          const blob = new Blob([workletCode], {
+            type: "application/javascript",
+          });
+          await this.audioContext.audioWorklet.addModule(
+            URL.createObjectURL(blob),
+          );
+          this.processor = new AudioWorkletNode(
+            this.audioContext,
+            "playback-processor",
+          );
+          this.processor.connect(this.audioContext.destination);
+          this.isReady = true;
+        }
+
+        async feed(pcmBuffer) {
+          if (!this.isReady) return;
+          if (this.audioContext.state === "suspended")
+            await this.audioContext.resume();
+          const int16 = new Int16Array(pcmBuffer);
+          const float32 = new Float32Array(int16.length);
+          for (let i = 0; i < int16.length; i++)
+            float32[i] = int16[i] / 32768.0;
+          this.processor.port.postMessage(
+            { type: "AUDIO", samples: float32.buffer },
+            [float32.buffer],
+          );
+        }
+      }
+
+      const logEl = document.getElementById("log");
+      const statusEl = document.getElementById("connectionStatus");
+      const dot = document.getElementById("statusDot");
+      const btn = document.getElementById("connectBtn");
+
+      function log(msg, important = false, error = false) {
+        const div = document.createElement("div");
+        div.className = `log-item ${important ? "important" : ""} ${error ? "error" : ""}`;
+        const time = new Date().toLocaleTimeString([], {
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+        div.innerHTML = `<span style="opacity: 0.5">${time}</span> ${msg}`;
+        logEl.prepend(div);
+      }
+
+      let player;
+      let ws;
+
+      btn.onclick = async () => {
+        if (ws) {
+          ws.close();
+          return;
+        }
+
+        try {
+          btn.disabled = true;
+          log("🚀 Booting Elite Audio Engine (v2.8)...", true);
+          player = new Player();
+          await player.init();
+
+          let token = document.getElementById("tokenInput").value.trim();
+
+          // Smart Extraction: If a full URL was pasted, extract the token
+          if (token.includes("token=")) {
+            try {
+              token = new URL(
+                token.replace("ws://", "http://").replace("wss://", "https://"),
+              ).searchParams.get("token");
+            } catch (e) {
+              log("⚠️ Invalid URL pasted, trying raw string...", false);
+            }
+          }
+
+          if (!token) {
+            log('🛡️ No token provided. Using "debug" fallback...', true);
+            token = "debug";
+          }
+
+          log(
+            `📡 Connecting to Gateway: ws://localhost:3000/voice?token=${token.substring(0, 15)}...`,
+          );
+          ws = new WebSocket(`ws://localhost:3000/voice?token=${token}`);
+          ws.binaryType = "arraybuffer";
+
+          ws.onopen = () => {
+            statusEl.textContent = "Connected";
+            dot.classList.add("active");
+            btn.textContent = "Stop Test";
+            btn.disabled = false;
+            log("✅ CONNECTION SUCCESSFUL", true);
+            log('Sending trigger request: "Introduce yourself..."');
+            ws.send(
+              JSON.stringify({ type: "INTENT", intent: "test_greeting" }),
+            );
+            log("Waiting for AI binary response...", false);
+          };
+
+          ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+              const view = new DataView(event.data);
+              const sampleRate = view.getUint32(0);
+              const idLen = view.getUint32(8);
+              const pcmData = event.data.slice(12 + idLen);
+              player.feed(pcmData);
+              log(
+                `🔊 Received Audio Block (${pcmData.byteLength} bytes)`,
+                false,
+              );
+            } else {
+              const msg = JSON.parse(event.data);
+              if (msg.text) log(`🤖 AI: "${msg.text}"`, true);
+            }
+          };
+
+          ws.onclose = () => {
+            statusEl.textContent = "Disconnected";
+            dot.classList.remove("active");
+            btn.textContent = "Start Audio Quality Test";
+            btn.disabled = false;
+            ws = null;
+            log("🔌 Connection terminated.");
+          };
+
+          ws.onerror = (e) =>
+            log("❌ WebSocket Error - Is server running?", false, true);
+        } catch (err) {
+          log(`Critical Failure: ${err.message}`, false, true);
+          btn.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

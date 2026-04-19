@@ -1,7 +1,20 @@
 export class WebSocketTransport {
-  constructor({ wsUrl, apiKey, stt, llm, tts, greeting, onMessage, onOpen, onClose, onError }) {
+  constructor({
+    wsUrl,
+    apiKey,
+    sessionId,
+    stt,
+    llm,
+    tts,
+    greeting,
+    onMessage,
+    onOpen,
+    onClose,
+    onError,
+  }) {
     this.wsUrl = wsUrl;
     this.apiKey = apiKey;
+    this.sessionId = sessionId;
     this.config = { stt, llm, tts, greeting };
     this.onMessage = onMessage;
     this.onOpen = onOpen;
@@ -15,12 +28,14 @@ export class WebSocketTransport {
     if (!this.wsUrl) throw new Error("wsUrl is required");
     const url = new URL(this.wsUrl);
     if (this.apiKey) url.searchParams.set("api_key", this.apiKey);
-    
+    if (this.sessionId) url.searchParams.set("sessionId", this.sessionId);
+
     // Set provider and greeting config
     if (this.config.stt) url.searchParams.set("stt", this.config.stt);
     if (this.config.llm) url.searchParams.set("llm", this.config.llm);
     if (this.config.tts) url.searchParams.set("tts", this.config.tts);
-    if (this.config.greeting) url.searchParams.set("greeting", this.config.greeting);
+    if (this.config.greeting)
+      url.searchParams.set("greeting", this.config.greeting);
 
     this.socket = new WebSocket(url.toString());
     this.socket.binaryType = "arraybuffer"; // Important for binary PCM

@@ -1,25 +1,31 @@
-import { pool } from '../api/db.js';
-import { crawlPage } from '../services/crawler.js';
-import { chunkPageData } from '../services/chunker.js';
-import { createEmbeddingsBatch } from '../services/embedding.js';
-import { KnowledgeService } from '../services/knowledge.service.js';
-import { logger } from '../utils/logger.js';
+import { pool } from "../api/db.js";
+import { crawlPage } from "../services/crawler.js";
+import { chunkPageData } from "../services/chunker.js";
+import { createEmbeddingsBatch } from "../services/embedding.js";
+import { KnowledgeService } from "../services/knowledge.service.js";
+import { logger } from "../utils/logger.js";
 
 // ── Crawl limits ─────────────────────────────────────────────────────────────
-const MAX_PAGES  = 20;
+const MAX_PAGES = 20;
 const TIMEOUT_MS = 10_000;
 
 // URLs that pollute the AI knowledge base — skip them
 const SKIP_PATTERNS = [
-  /\/login/i,  /\/signin/i, /\/signup/i,
-  /\/cart/i,   /\/checkout/i,
-  /\/admin/i,  /\/dashboard/i,
-  /\/account/i, /\/profile/i,
-  /\/orders/i, /\/wishlist/i,
+  /\/login/i,
+  /\/signin/i,
+  /\/signup/i,
+  /\/cart/i,
+  /\/checkout/i,
+  /\/admin/i,
+  /\/dashboard/i,
+  /\/account/i,
+  /\/profile/i,
+  /\/orders/i,
+  /\/wishlist/i,
 ];
 
 function shouldSkipUrl(url) {
-  return SKIP_PATTERNS.some(pattern => pattern.test(url));
+  return SKIP_PATTERNS.some((pattern) => pattern.test(url));
 }
 
 /** Reject a promise after `ms` milliseconds */
@@ -27,14 +33,14 @@ function withTimeout(promise, ms) {
   return Promise.race([
     promise,
     new Promise((_, reject) =>
-      setTimeout(() => reject(new Error(`Crawl timed out after ${ms}ms`)), ms)
+      setTimeout(() => reject(new Error(`Crawl timed out after ${ms}ms`)), ms),
     ),
   ]);
 }
 
 // ── In-Memory Queue ──────────────────────────────────────────────────────────
-const crawlQueue  = [];
-let   isProcessing = false;
+const crawlQueue = [];
+let isProcessing = false;
 
 /**
  * Add a site to the crawl queue
@@ -45,7 +51,9 @@ export function enqueueCrawlJob(siteId, url) {
     return;
   }
   crawlQueue.push({ siteId, url });
-  logger.info(`[Worker] Enqueued crawl job for ${url}. Queue size: ${crawlQueue.length}`);
+  logger.info(
+    `[Worker] Enqueued crawl job for ${url}. Queue size: ${crawlQueue.length}`,
+  );
   processQueue();
 }
 
@@ -62,7 +70,7 @@ async function processQueue() {
   }
 
   isProcessing = false;
-  logger.info('[Worker] Queue empty.');
+  logger.info("[Worker] Queue empty.");
 }
 
 async function handleCrawlJob(siteId, rootUrl) {
@@ -71,8 +79,8 @@ async function handleCrawlJob(siteId, rootUrl) {
   try {
     // Mark as crawling
     await pool.query(
-      'UPDATE public.websites SET status = $1, pages_crawled = 0 WHERE id = $2',
-      ['crawling', siteId]
+      "UPDATE public.websites SET status = $1, pages_crawled = 0 WHERE id = $2",
+      ["crawling", siteId],
     );
 
     // Crawl root page with timeout — fallback to fast mode if Puppeteer times out
@@ -80,13 +88,15 @@ async function handleCrawlJob(siteId, rootUrl) {
     try {
       pageData = await withTimeout(crawlPage(rootUrl), TIMEOUT_MS);
     } catch (timeoutErr) {
-      logger.warn(`[Worker] Puppeteer timed out for ${rootUrl}. Falling back to fast mode.`);
+      logger.warn(
+        `[Worker] Puppeteer timed out for ${rootUrl}. Falling back to fast mode.`,
+      );
       // crawlPage() internally tries fast mode first anyway; re-call with a fresh signal
-      const { default: axios } = await import('axios');
-      const { cleanHtml }      = await import('../services/cleaner.js');
+      const { default: axios } = await import("axios");
+      const { cleanHtml } = await import("../services/cleaner.js");
       try {
         const response = await axios.get(rootUrl, {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
+          headers: { "User-Agent": "Mozilla/5.0" },
           timeout: 8000,
         });
         pageData = cleanHtml(response.data, rootUrl);
@@ -107,8 +117,8 @@ async function handleCrawlJob(siteId, rootUrl) {
     await updatePageCount(siteId, totalPagesProcessed);
 
     // ── Crawl discovered internal links (up to MAX_PAGES) ───────────────────
-    const internalLinks = (pageData.links || []).filter(link => {
-      if (!link || typeof link !== 'string') return false;
+    const internalLinks = (pageData.links || []).filter((link) => {
+      if (!link || typeof link !== "string") return false;
       if (shouldSkipUrl(link)) return false;
       try {
         const linkUrl = new URL(link);
@@ -119,11 +129,15 @@ async function handleCrawlJob(siteId, rootUrl) {
       }
     });
 
-    logger.info(`[Worker] Found ${internalLinks.length} eligible internal links on ${rootUrl}`);
+    logger.info(
+      `[Worker] Found ${internalLinks.length} eligible internal links on ${rootUrl}`,
+    );
 
     for (const link of internalLinks) {
       if (totalPagesProcessed >= MAX_PAGES) {
-        logger.info(`[Worker] Reached MAX_PAGES (${MAX_PAGES}). Stopping crawl.`);
+        logger.info(
+          `[Worker] Reached MAX_PAGES (${MAX_PAGES}). Stopping crawl.`,
+        );
         break;
       }
       try {
@@ -139,25 +153,28 @@ async function handleCrawlJob(siteId, rootUrl) {
         await processPage(siteId, link, subPageData);
         totalPagesProcessed++;
         await updatePageCount(siteId, totalPagesProcessed);
-        logger.info(`[Worker] Processed ${totalPagesProcessed}/${MAX_PAGES}: ${link}`);
+        logger.info(
+          `[Worker] Processed ${totalPagesProcessed}/${MAX_PAGES}: ${link}`,
+        );
       } catch (subErr) {
         logger.warn(`[Worker] Failed sub-page ${link}: ${subErr.message}`);
       }
     }
 
     // Mark ready
-    await pool.query(
-      'UPDATE public.websites SET status = $1 WHERE id = $2',
-      ['ready', siteId]
+    await pool.query("UPDATE public.websites SET status = $1 WHERE id = $2", [
+      "ready",
+      siteId,
+    ]);
+    logger.info(
+      `[Worker] ✅ Crawl complete: ${rootUrl} (${totalPagesProcessed} pages)`,
     );
-    logger.info(`[Worker] ✅ Crawl complete: ${rootUrl} (${totalPagesProcessed} pages)`);
-
   } catch (err) {
     logger.error({ err }, `[Worker] ❌ Crawl failed for ${siteId}`);
-    await pool.query(
-      'UPDATE public.websites SET status = $1 WHERE id = $2',
-      ['failed', siteId]
-    );
+    await pool.query("UPDATE public.websites SET status = $1 WHERE id = $2", [
+      "failed",
+      siteId,
+    ]);
   }
 }
 
@@ -172,7 +189,7 @@ async function processPage(siteId, url, pageData) {
   const chunks = chunkPageData(pageData);
   if (chunks.length === 0) return;
 
-  const texts      = chunks.map(c => c.content);
+  const texts = chunks.map((c) => c.content);
   const embeddings = await createEmbeddingsBatch(texts);
   const chunksWithEmbeddings = chunks.map((chunk, i) => ({
     ...chunk,
@@ -186,7 +203,7 @@ async function processPage(siteId, url, pageData) {
 /** Increment pages_crawled counter in DB */
 async function updatePageCount(siteId, count) {
   await pool.query(
-    'UPDATE public.websites SET pages_crawled = $1 WHERE id = $2',
-    [count, siteId]
+    "UPDATE public.websites SET pages_crawled = $1 WHERE id = $2",
+    [count, siteId],
   );
 }

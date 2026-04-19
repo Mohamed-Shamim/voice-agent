@@ -3,34 +3,27 @@ import { Layout } from "../components/Layout";
 import { CopyButton } from "../components/CopyButton";
 
 export function Install() {
-  const installCode = `<!-- Basic HTML Embed -->
-<script 
-  src="http://localhost:3000/widget.js"
-  data-ws-url="ws://localhost:3000/voice"
-  data-api-key="your-api-key-here"
-></script>
-<div id="voice-widget"></div>`;
-
-  const prodCode = `<!-- Production Setup -->
-<script 
-  src="https://your-domain.com/widget.js"
-  data-ws-url="wss://your-domain.com/voice"
-  data-api-key="YOUR_API_KEY"
-  data-llm="gpt-4o"
-  data-tts="elevenlabs"
-></script>`;
-
-  const customCode = `<!-- Custom Container -->
-<div id="my-voice-widget"></div>
-
-<script src="http://localhost:3000/widget.js"></script>
+  const installCode = `<!-- Basic vami Embed -->
 <script>
-  VoiceWidget.init({
-    wsUrl: 'ws://localhost:3000/voice',
-    apiKey: 'your-api-key-here',
-    container: '#my-voice-widget',
-    theme: 'dark'
-  });
+  window.vamiConfig = { agentId: 'YOUR_AGENT_ID' };
+</script>
+<script src="http://localhost:3000/vami.js" type="module" async></script>`;
+
+  const prodCode = `<!-- Production vami Setup -->
+<script>
+  window.vamiConfig = { 
+    agentId: 'YOUR_AGENT_ID',
+    theme: { primary: '#7c3aed' }
+  };
+</script>
+<script src="https://your-domain.com/vami.js" type="module" async></script>`;
+
+  const customCode = `<!-- Custom Headless vami -->
+<script src="http://localhost:3000/vami.js" type="module"></script>
+<script type="module">
+  import VamiCore from 'http://localhost:3000/VamiCore.js';
+  const core = new VamiCore({ agentId: 'YOUR_AGENT_ID' });
+  core.connect();
 </script>`;
 
   return (

@@ -43,12 +43,15 @@ export class WebSocketTransport {
     this.socket.addEventListener("error", (error) => this.onError?.(error));
   }
 
-  send(payload) {
+  send(payload, metadata = null) {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
       throw new Error("WebSocket is not open");
     }
 
     if (payload instanceof ArrayBuffer || ArrayBuffer.isView(payload)) {
+      if (metadata) {
+        this.socket.send(JSON.stringify({ type: "AUDIO_METADATA", payload: metadata }));
+      }
       this.socket.send(payload);
     } else {
       this.socket.send(JSON.stringify(payload));

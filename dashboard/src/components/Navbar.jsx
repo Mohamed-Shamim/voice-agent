@@ -7,14 +7,6 @@ export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useContext(AppContext);
-  const currentPath = location.pathname.substring(1) || "dashboard";
-
-  const navItems = [
-    { id: "dashboard", label: "Dashboard", path: "/dashboard" },
-    { id: "usage", label: "Usage", path: "/usage" },
-    { id: "agents", label: "Agents", path: "/agents" },
-    { id: "wizard", label: "Setup Wizard", path: "/wizard" },
-  ];
 
   return (
     <nav className="sticky top-0 z-50 bg-white/70 dark:bg-gray-950/70 backdrop-blur-md border-b border-gray-200/50 dark:border-white/10">
@@ -24,33 +16,18 @@ export function Navbar() {
             className="flex items-center gap-3 cursor-pointer"
             onClick={() => navigate("/dashboard")}
           >
-            <div className="w-9 h-9 bg-gradient-to-br from-blue-500 via-indigo-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20">
-              <span className="text-white font-bold text-xs ring-1 ring-white/30 rounded px-1">
-                VA
+            <div className="w-10 h-10 bg-gradient-to-br from-purple-500 via-indigo-600 to-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20">
+              <span className="text-white font-black text-xs tracking-tighter uppercase italic">
+                vami
               </span>
             </div>
             <h1 className="text-xl font-extrabold tracking-tight text-gray-900 dark:text-white">
-              Voice
-              <span className="premium-gradient-text text-blue-600 dark:text-blue-400">
-                Agent
+              vami
+              <span className="premium-gradient-text text-purple-600 dark:text-purple-400">
+                Voice
               </span>
             </h1>
           </div>
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => navigate(item.path)}
-                className={`transition-colors duration-200 pb-1 border-b-2 ${
-                  currentPath === item.id || (item.id === "dashboard" && currentPath === "dashboard")
-                    ? "text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400"
-                    : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 border-transparent"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
 
           <div className="flex items-center gap-6">
             <button className="relative text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 transition-colors">
@@ -78,12 +55,15 @@ export function Navbar() {
                     className="ml-2 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 p-2 rounded-xl transition-all border border-red-500/20 group"
                     title="Logout"
                   >
-                    <LogOut size={18} className="group-hover:translate-x-0.5 transition-transform" />
+                    <LogOut
+                      size={18}
+                      className="group-hover:translate-x-0.5 transition-transform"
+                    />
                   </button>
                 </>
               ) : (
-                <button 
-                  onClick={() => navigate('/signin')}
+                <button
+                  onClick={() => navigate("/signin")}
                   className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 px-6 py-2.5 rounded-xl text-sm font-bold shadow-lg shadow-blue-500/20 transition-all border border-white/10"
                 >
                   Sign In

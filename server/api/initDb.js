@@ -142,6 +142,8 @@ const MIGRATIONS = [
   `ALTER TABLE public.websites ADD COLUMN IF NOT EXISTS pages_crawled INT DEFAULT 0`,
   // api_keys: add user_id column (older schema used 'owner')
   `ALTER TABLE public.api_keys ADD COLUMN IF NOT EXISTS user_id TEXT`,
+  // Migrate embedding column from Vertex AI (768d) to OpenAI text-embedding-3-small (1536d)
+  `ALTER TABLE public.website_chunks ALTER COLUMN embedding TYPE vector(1536) USING NULL`,
 ];
 
 async function init() {

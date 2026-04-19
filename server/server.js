@@ -117,9 +117,9 @@ setupVoiceGateway(server);
 
 // ── 6. Start ───────────────────────────────────────────────────────────────
 server.listen(PORT, () => {
-  logger.info(`[Server] 🚀 Express ready at http://localhost:${PORT}`);
-  logger.info(`[Server] 🎙  WebSocket at ws://localhost:${PORT}/voice`);
+  logger.info(`[Server] 🚀 vami Platform ready at http://localhost:${PORT}`);
+  logger.info(`[Server] 🎙  Voice Gateway at ws://localhost:${PORT}/voice`);
   logger.info(
-    `[Server] 🧩 Widget served at http://localhost:${PORT}/widget.js`,
+    `[Server] 🧩 SDK Script: http://localhost:${PORT}/vami.js`,
   );
 });

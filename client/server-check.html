@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>vami Voice Gateway - Stability Check</title>
+    <style>
+      :root {
+        --p: #6366f1;
+        --bg: #020617;
+      }
+      body {
+        font-family: system-ui;
+        background: var(--bg);
+        color: white;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        margin: 0;
+      }
+      .card {
+        background: #0f172a;
+        padding: 2rem;
+        border-radius: 1.5rem;
+        border: 1px solid #1e293b;
+        width: 400px;
+        text-align: center;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      }
+      h1 {
+        color: var(--p);
+        font-size: 1.5rem;
+        margin-bottom: 0.5rem;
+        font-weight: 800;
+      }
+      .status {
+        font-size: 0.8rem;
+        letter-spacing: 0.1em;
+        color: #64748b;
+        margin-bottom: 2rem;
+        font-weight: bold;
+      }
+      .btn {
+        background: var(--p);
+        color: white;
+        border: none;
+        padding: 1rem 2rem;
+        border-radius: 1rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: 0.2s;
+        width: 100%;
+        font-size: 1rem;
+      }
+      .btn:hover {
+        transform: translateY(-2px);
+        filter: brightness(1.1);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #log {
+        margin-top: 2rem;
+        text-align: left;
+        font-family: monospace;
+        font-size: 0.75rem;
+        color: #94a3b8;
+        max-height: 150px;
+        overflow-y: auto;
+        background: #020617;
+        padding: 1rem;
+        border-radius: 0.75rem;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .log-item {
+        margin-bottom: 0.25rem;
+        border-left: 2px solid #334155;
+        padding-left: 0.5rem;
+      }
+      .latency {
+        color: #10b981;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>vami Gateway Check</h1>
+      <div id="connectionStatus" class="status">NOT CONNECTED</div>
+
+      <button id="connectBtn" class="btn">Connect & Start Test</button>
+
+      <div id="log"></div>
+    </div>
+
+    <script type="module">
+      import { Player } from "./sdk/audio/Player.js";
+
+      const logEl = document.getElementById("log");
+      const statusEl = document.getElementById("connectionStatus");
+      const btn = document.getElementById("connectBtn");
+
+      function log(msg, type = "") {
+        const div = document.createElement("div");
+        div.className = `log-item ${type}`;
+        div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logEl.prepend(div);
+      }
+
+      let player;
+      let ws;
+
+      btn.onclick = async () => {
+        if (ws) {
+          ws.close();
+          return;
+        }
+
+        try {
+          btn.disabled = true;
+          log("Initializing Audio Engine...");
+          player = new Player({
+            onStatusChange: (s) =>
+              log(`Player status: ${s ? "Speaking" : "Idle"}`),
+          });
+
+          log("Connecting to Voice Gateway...");
+          // You may need to replace this token with a valid one if authentication fails
+          ws = new WebSocket("ws://localhost:3000/voice?token=debug_token");
+          ws.binaryType = "arraybuffer";
+
+          ws.onopen = () => {
+            statusEl.textContent = "CONNECTED";
+            statusEl.style.color = "#10b981";
+            btn.textContent = "Stop Test";
+            btn.disabled = false;
+            log("✅ Connection Stable.");
+
+            // Immediately trigger a test message
+            log('Sending trigger: "Hello, test voice quality"');
+            ws.send(
+              JSON.stringify({ type: "INTENT", intent: "test_greeting" }),
+            );
+            // Or simulate audio if you had a recorder.
+            // For now we just test server-to-client audio stability.
+          };
+
+          ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+              const view = new DataView(event.data);
+              const sampleRate = view.getUint32(0);
+              const generation = view.getUint32(4);
+              const idLen = view.getUint32(8);
+              const pcmData = event.data.slice(12 + idLen);
+
+              player.feed(pcmData, sampleRate);
+            } else {
+              const msg = JSON.parse(event.data);
+              if (msg.type === "TRANSCRIPT") log(`AI: ${msg.text}`);
+            }
+          };
+
+          ws.onclose = () => {
+            statusEl.textContent = "DISCONNECTED";
+            statusEl.style.color = "#ef4444";
+            btn.textContent = "Connect & Start Test";
+            btn.disabled = false;
+            ws = null;
+            log("❌ Connection Closed.");
+          };
+        } catch (err) {
+          log(`Error: ${err.message}`);
+          btn.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

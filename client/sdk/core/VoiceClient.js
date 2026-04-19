@@ -41,8 +41,16 @@ export class VoiceClient {
     });
     
     this.recorder = new Recorder({
-      onAudioData: (data) => this.sendAudioData(data),
+      onAudioData: (data, metadata) => this.sendAudioData(data, metadata),
     });
+
+    this.activeGeneration = 0;
+    this.activeStreamId = null;
+    this.regionalEndpoints = config.regionalEndpoints || [
+      { id: "asia-south", url: "https://asia.vami.ai" },
+      { id: "us-east", url: "https://us.vami.ai" },
+      { id: "eu-west", url: "https://eu.vami.ai" }
+    ];
 
     this._initializeDefaults();
   }
@@ -108,7 +116,16 @@ export class VoiceClient {
   async start() {
     if (this.isRunning) return this;
     
-    // Resume audio context on user interaction
+    this.events.emit("pre-connecting");
+    
+    // 1. Regional Handshake (Optimization Phase 1)
+    const winner = await this._preConnectHandshake();
+    if (winner) {
+      this.config.wsUrl = winner.url.replace("https://", "wss://").replace("http://", "ws://");
+      logger.info(`[VoiceClient] 🌍 Best region selected: ${winner.id} (${winner.latency}ms)`);
+    }
+
+    // 2. Resume audio context
     await this.player.resume();
     
     await this.createTransport();
@@ -120,6 +137,23 @@ export class VoiceClient {
     this.events.emit("start");
     await this.plugins.emit("onConnect", { config: this.config });
     return this;
+  }
+
+  async _preConnectHandshake() {
+    if (!this.regionalEndpoints || this.regionalEndpoints.length === 0) return null;
+
+    const pings = this.regionalEndpoints.map(async (endpoint) => {
+      const start = performance.now();
+      try {
+        await fetch(`${endpoint.url}/health`, { mode: "no-cors", cache: "no-cache" });
+        return { ...endpoint, latency: performance.now() - start };
+      } catch (e) {
+        return { ...endpoint, latency: 9999 };
+      }
+    });
+
+    const results = await Promise.all(pings);
+    return results.sort((a, b) => a.latency - b.latency)[0];
   }
 
   stop() {
@@ -152,19 +186,19 @@ export class VoiceClient {
     return this;
   }
 
-  async sendAudioData(audioBuffer) {
+  async sendAudioData(audioBuffer, metadata = {}) {
     const ctx = {
       stage: "INPUT_AUDIO",
       audioBuffer,
       config: this.config,
-      metadata: {},
+      metadata,
     };
 
     await this.middleware.run(ctx);
     this.events.emit("audioChunk", ctx.audioBuffer);
 
     if (this.isConnected) {
-      this.transport.send(ctx.audioBuffer);
+      this.transport.send(ctx.audioBuffer, ctx.metadata);
     }
 
     return this;
@@ -186,14 +220,27 @@ export class VoiceClient {
   }
 
   async _handleMessage(message) {
-    // Binary message (PCM Audio)
+    // 1. Binary Message (PCM Audio + Elite Metadata)
     if (message instanceof ArrayBuffer) {
-      if (message.byteLength < 4) return;
+      if (message.byteLength < 12) return;
       
       const view = new DataView(message);
       const sampleRate = view.getUint32(0);
-      const pcmData = message.slice(4);
+      const generation = view.getUint32(4);
+      const idLen = view.getUint32(8);
       
+      const streamIdRaw = new TextDecoder().decode(message.slice(12, 12 + idLen));
+      const streamId = streamIdRaw.replace(/\0/g, ''); // Remove alignment padding
+      const pcmData = message.slice(12 + idLen);
+      
+      // Elite Race Protection: Ignore audio from old generations
+      if (generation < this.activeGeneration) {
+        return;
+      }
+      
+      this.activeGeneration = generation;
+      this.activeStreamId = streamId;
+
       this.player.feed(pcmData, sampleRate);
       return;
     }
@@ -201,7 +248,15 @@ export class VoiceClient {
     if (!message || typeof message.type !== "string") return;
 
     switch (message.type) {
-      case "PARTIAL_TRANSCRIPT":
+      case "STATE_CHANGE":
+        this.events.emit("state-change", message.state);
+        break;
+      case "INTERRUPT":
+        if (message.streamId === this.activeStreamId || !message.streamId) {
+          this.player.clearQueue();
+          this.events.emit("interrupted");
+        }
+        break;
         this.transcriptBuffer = message.payload;
         this.events.emit("transcript:partial", message.payload);
         await this.plugins.emit("onTranscript", {

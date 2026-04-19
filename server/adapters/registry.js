@@ -35,9 +35,10 @@ export const DEFAULTS = {
 /**
  * Resolves provider names → adapter instances.
  * @param {{ stt?, llm?, tts? }} config
+ * @param {Object} customKeys - Optional map of provider keys { deepgram: '...', openai: '...' }
  * @returns {{ stt, llm, tts }}
  */
-export function resolveProviders(config = {}) {
+export function resolveProviders(config = {}, customKeys = {}) {
   const sttKey = config.stt || DEFAULTS.stt;
   const llmKey = config.llm || DEFAULTS.llm;
   const ttsKey = config.tts || DEFAULTS.tts;
@@ -52,9 +53,13 @@ export function resolveProviders(config = {}) {
 
   console.log(`[Registry] Resolved — STT: ${sttKey} | LLM: ${llmKey} | TTS: ${ttsKey}`);
 
+  const sttKeyVal = customKeys[sttKey] || null;
+  const llmKeyVal = (sttKey === llmKey) ? sttKeyVal : (customKeys[llmKey] || null);
+  const ttsKeyVal = customKeys[ttsKey] || null;
+
   return {
-    stt: new STT(),
-    llm: new LLM(),
-    tts: new TTS(),
+    stt: new STT({ apiKey: sttKeyVal }),
+    llm: new LLM({ apiKey: llmKeyVal }),
+    tts: new TTS({ apiKey: ttsKeyVal }),
   };
 }

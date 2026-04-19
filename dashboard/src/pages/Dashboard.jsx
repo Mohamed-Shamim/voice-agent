@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import { ThreeBackground } from "../components/ThreeBackground";
 import { BackgroundWaves } from "../components/BackgroundWaves";
+import { AnimatedBackground } from "../components/AnimatedSVGBackground";
 
 // --- MOCK DATA ---
 const chartData = [
@@ -113,9 +114,14 @@ const GradientButton = ({ children, className = "" }) => (
 
 const StatsSection = () => {
   const { agents, apiKeys } = useContext(AppContext);
-  
+
   const stats = [
-    { label: "Total API Keys", value: apiKeys.length, icon: Key, color: "text-violet-400" },
+    {
+      label: "Total API Keys",
+      value: apiKeys.length,
+      icon: Key,
+      color: "text-violet-400",
+    },
     {
       label: "Voice Agents",
       value: agents.length,
@@ -130,7 +136,7 @@ const StatsSection = () => {
     },
     {
       label: "Active Keys",
-      value: apiKeys.filter(k => k.active).length,
+      value: apiKeys.filter((k) => k.active).length,
       icon: Zap,
       color: "text-pink-400",
     },
@@ -346,7 +352,7 @@ const ApiKeyManagement = () => {
         <div className="flex items-center gap-8 text-xs text-gray-400">
           <span>Created</span>
           <span>Actions</span>
-          <button 
+          <button
             onClick={() => setCurrentPage("keys")}
             className="flex items-center gap-1 text-gray-300 hover:text-white bg-white/5 px-3 py-1.5 rounded-lg border border-white/10 transition-colors"
           >
@@ -362,17 +368,20 @@ const ApiKeyManagement = () => {
           </div>
         ) : (
           displayKeys.map((key) => (
-            <div key={key.id} className="p-5 flex items-center justify-between hover:bg-white/5 transition-colors group">
+            <div
+              key={key.id}
+              className="p-5 flex items-center justify-between hover:bg-white/5 transition-colors group"
+            >
               <div className="flex items-center gap-3">
                 <span className="text-sm text-gray-300 font-mono bg-white/5 px-2 py-1 rounded">
                   {key.key}
                 </span>
-                <button 
-                   onClick={() => {
-                     navigator.clipboard.writeText(key.key);
-                     // Optional: notify success
-                   }}
-                   className="text-violet-400 hover:text-violet-300"
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(key.key);
+                    // Optional: notify success
+                  }}
+                  className="text-violet-400 hover:text-violet-300"
                 >
                   <Copy className="w-3 h-3" />
                 </button>
@@ -383,7 +392,7 @@ const ApiKeyManagement = () => {
                   {new Date(key.createdAt).toLocaleDateString()}
                 </span>
                 <div className="flex items-center gap-3">
-                  <button 
+                  <button
                     onClick={() => deleteKey(key.id)}
                     className="text-xs text-pink-400 hover:text-pink-300"
                   >
@@ -410,7 +419,7 @@ const ActiveAgentsSidebar = () => {
     <GlassCard className="p-5">
       <div className="flex items-center justify-between mb-5">
         <h3 className="font-semibold text-white">Active Voice Agents</h3>
-        <button 
+        <button
           onClick={() => setCurrentPage("agents")}
           className="text-gray-400 hover:text-white transition-colors"
         >
@@ -419,7 +428,9 @@ const ActiveAgentsSidebar = () => {
       </div>
       <div className="space-y-4 mb-6">
         {displayAgents.length === 0 ? (
-          <p className="text-xs text-gray-500 text-center py-4">No agents created yet.</p>
+          <p className="text-xs text-gray-500 text-center py-4">
+            No agents created yet.
+          </p>
         ) : (
           displayAgents.map((agent, idx) => (
             <div
@@ -429,12 +440,17 @@ const ActiveAgentsSidebar = () => {
             >
               <div className="flex items-center gap-3">
                 <img
-                  src={agent.img || `https://ui-avatars.com/api/?name=${agent.name}&background=4C1D95&color=fff`}
+                  src={
+                    agent.img ||
+                    `https://ui-avatars.com/api/?name=${agent.name}&background=4C1D95&color=fff`
+                  }
                   alt={agent.name}
                   className="w-10 h-10 rounded-full"
                 />
                 <div>
-                  <p className="text-sm font-medium text-gray-200">{agent.name}</p>
+                  <p className="text-sm font-medium text-gray-200">
+                    {agent.name}
+                  </p>
                   <p className="text-xs text-gray-500">{agent.role}</p>
                 </div>
               </div>
@@ -445,7 +461,7 @@ const ActiveAgentsSidebar = () => {
           ))
         )}
       </div>
-      <button 
+      <button
         onClick={() => setCurrentPage("agents")}
         className="w-full py-2.5 bg-white/5 hover:bg-white/10 text-sm text-gray-300 rounded-lg border border-white/10 transition-colors flex items-center justify-center gap-2"
       >
@@ -505,8 +521,7 @@ const SetupHelpSidebar = () => (
 // --- APP ENTRY POINT ---
 export default function Dashboard() {
   return (
-    <div className="min-h-screen  font-sans selection:bg-violet-500/30 relative overflow-hidden">
-      <BackgroundWaves />
+    <div className="min-h-screen font-sans selection:bg-violet-500/30 relative overflow-hidden">
       {/* Background Ambient Gradients & ThreeJS */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         {/* Soft cosmic waves approximation - keep as base */}

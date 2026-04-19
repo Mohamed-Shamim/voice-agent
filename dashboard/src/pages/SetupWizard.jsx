@@ -219,22 +219,16 @@ export default function SetupWizard() {
   // ── Step 3 handlers ──────────────────────────────────────────────────────
 
   const generateSnippet = () => `<script>
-window.AntiGravityConfig = {
-  agentId:        "${createdAgent?.id || "demo-agent-123"}",
-  role:           "${createdAgent?.role || "Sales"}",
-  tone:           "${createdAgent?.tone || "Professional"}",
-  voiceId:        "${selectedVoice?.id || "aura-2-thalia-en"}",
-  provider:       "${selectedVoice?.provider || "deepgram"}",
-  siteId:         "${siteId || ""}",
-  wsUrl:          "${WS_BASE_URL}",
-  autoGreeting:   true,
-  autoSearch:     true,
-  position:       "bottom-right",
-  theme:          "dark",
-  websiteContext: ${!!siteId}
+window.vamiConfig = {
+  agentId:  "${createdAgent?.id || "demo-agent-123"}",
+  wsUrl:    "${WS_BASE_URL}",
+  theme:    {
+    primary: "#7c3aed",
+    secondary: "#6366f1"
+  }
 };
 </script>
-<script src="${API_BASE_URL}/widget.js" async></script>`;
+<script src="${API_BASE_URL}/vami.js" type="module" async></script>`;
 
   const handleCopyCode = () => {
     navigator.clipboard.writeText(generateSnippet());
@@ -286,10 +280,10 @@ window.AntiGravityConfig = {
         {/* Title */}
         <div className="text-center mb-10">
           <h1 className="text-3xl md:text-4xl font-semibold mb-3 tracking-wide text-white drop-shadow-md">
-            Setup Your AI Voice Agent
+            Setup Your vami Voice Agent
           </h1>
           <p className="text-purple-200/70 text-sm md:text-base max-w-2xl mx-auto">
-            Get up and running in four steps. Your AI will talk to your website visitors like magic!
+            Get up and running in four steps. Your vami AI will talk to your website visitors like magic!
           </p>
         </div>
 
@@ -565,10 +559,10 @@ window.AntiGravityConfig = {
                   <Play className="w-8 h-8 text-white ml-1" />
                 </div>
                 <h2 className="text-4xl font-semibold mb-4 text-white drop-shadow-md">
-                  You're All Set! 🎉
+                  vami is Activated! 🎉
                 </h2>
                 <p className="text-purple-100/70 text-lg mb-3 max-w-xl mx-auto leading-relaxed">
-                  Your AI Voice Agent "<strong>{createdAgent?.name || name}</strong>" is activated and ready to assist your visitors 24/7.
+                  Your vami Voice Agent "<strong>{createdAgent?.name || name}</strong>" is activated and ready to assist your visitors 24/7.
                 </p>
                 {siteId && (
                   <p className="text-purple-200/50 text-sm mb-8">

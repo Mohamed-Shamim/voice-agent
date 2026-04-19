@@ -1,120 +1,103 @@
-import { DeepgramClient } from '@deepgram/sdk';
-import { AsyncQueue } from '../../utils/asyncQueue.js';
+import { DeepgramClient } from "@deepgram/sdk";
+import { AsyncQueue } from "../../utils/asyncQueue.js";
 
 /**
- * DeepgramSTT adapter — Deepgram SDK v5 compatible.
- *
- * Design:
- *  - One persistent Deepgram socket per call to stream()
- *  - Feeds audio from audioQueue → Deepgram as long as the session is alive
- *  - Reconnects automatically if Deepgram closes mid-session (e.g. 240s limit)
- *  - Only exits when audioQueue ends (session cleanup) or AbortSignal fires
- *
- * Yields: { type: 'PARTIAL_TRANSCRIPT', text: string, isFinal: boolean }
+ * DeepgramSTT adapter — uses Deepgram SDK for live transcription.
+ * Optimized for vami ultra-low latency performance.
  */
 export class DeepgramSTT {
-  get name() { return 'deepgram'; }
+  constructor(config = {}) {
+    this.apiKey = config.apiKey || process.env.DEEPGRAM_API_KEY;
+  }
+
+  get name() {
+    return "deepgram";
+  }
 
   /**
-   * @param {AsyncQueue} audioQueue  - incoming raw PCM chunks (Buffer, 16kHz mono)
-   * @param {AbortSignal} signal     - abort to close cleanly
-   * @returns {AsyncGenerator}
+   * STTStream wraps Deepgram's live transcription in an async generator.
+   * @param {AsyncIterable} audioIterable
+   * @param {AbortSignal}   abortSignal
    */
-  async *stream(audioQueue, signal) {
-    if (!process.env.DEEPGRAM_API_KEY) {
-      throw new Error('[STT:Deepgram] DEEPGRAM_API_KEY not set.');
+  async *stream(audioIterable, abortSignal) {
+    if (!this.apiKey) {
+      throw new Error("DEEPGRAM_API_KEY is not defined.");
     }
 
-    const deepgram    = new DeepgramClient(process.env.DEEPGRAM_API_KEY);
+    const deepgram = new DeepgramClient(this.apiKey);
     const resultQueue = new AsyncQueue();
-    let keepAliveId   = null;
 
-    // ── 1. Create socket (SDK automatically connects) ─────────────────────────
-    const socket = await deepgram.listen.v1.createConnection({
-      model:            'nova-3',
-      language:         'en-US',
-      smart_format:     false,
-      interim_results:  true,
-      encoding:         'linear16',
-      sample_rate:      16000,
-      channels:         1,
+    // Create a live transcription connection
+    const connection = await deepgram.listen.v1.createConnection({
+      model: "nova-3",
+      language: "en-US",
+      smart_format: false,
+      interim_results: true,
+      encoding: "linear16",
+      sample_rate: 16000,
+      channels: 1,
       utterance_end_ms: 1000,
-      no_delay:         true,
+      no_delay: true,
     });
 
-    socket.on('open', () => {
-      console.log('[STT:Deepgram] Live connection established.');
-      // Prevent Deepgram from closing the session due to silence (10-12s timeout)
-      if (keepAliveId) clearInterval(keepAliveId);
-      keepAliveId = setInterval(() => {
-        if (socket.readyState === 1 /* OPEN */) {
-          try { socket.sendKeepAlive({ type: 'KeepAlive' }); } catch (_) {}
-        }
-      }, 5000);
+    connection.on("open", () => {
+      console.log("[STT:Deepgram] Live connection established.");
     });
 
-    socket.on('message', (data) => {
-      if (data?.type === 'Results') {
-        const transcript = data.channel?.alternatives?.[0]?.transcript;
+    connection.on("message", (data) => {
+      if (data.type === "Results") {
+        const transcript = data.channel.alternatives?.[0]?.transcript;
         if (transcript && transcript.trim().length > 0) {
           resultQueue.push({
-            type:    'PARTIAL_TRANSCRIPT',
-            text:    transcript,
-            isFinal: data.is_final ?? false,
+            type: "PARTIAL_TRANSCRIPT",
+            text: transcript,
+            isFinal: data.is_final,
+            metadata: data.metadata,
           });
         }
       }
     });
 
-    socket.on('error', (err) => {
-      console.error('[STT:Deepgram] Error:', err?.message ?? err);
+    connection.on("error", (err) => {
+      console.error("[STT:Deepgram] error:", err);
+      resultQueue.end();
     });
 
-    socket.on('close', () => {
-      console.log('[STT:Deepgram] Connection closed.');
-      if (keepAliveId) {
-        clearInterval(keepAliveId);
-        keepAliveId = null;
-      }
+    connection.on("close", () => {
+      console.log("[STT:Deepgram] connection closed.");
+      resultQueue.end();
     });
 
-    socket.connect();
+    connection.connect();
 
-    // ── 2. Background feed audio to Deepgram ──────────────────────────────────
-    const feed = (async () => {
+    // Audio feeder task
+    (async () => {
       try {
-        await socket.waitForOpen();
-        console.log('[STT:Deepgram] Ready to receive audio.');
-
-        for await (const chunk of audioQueue) {
-          if (signal?.aborted) break;
-          // Wait for open if the SDK is in the middle of an auto-reconnect
-          if (socket.readyState !== 1) {
-            await socket.waitForOpen().catch(() => {});
-          }
-          if (socket.readyState === 1) {
-            socket.sendMedia(chunk);
-          }
+        await connection.waitForOpen();
+        for await (const chunk of audioIterable) {
+          if (abortSignal?.aborted) break;
+          connection.sendMedia(chunk);
         }
       } catch (err) {
-        console.error('[STT:Deepgram] Feed error:', err?.message ?? err);
+        console.error("[STT:Deepgram] Feed error:", err);
       } finally {
-        if (keepAliveId) clearInterval(keepAliveId);
-        try { socket.sendFinalize(); } catch (_) {}
-        setTimeout(() => { try { socket.close(); } catch (_) {} }, 300);
-        resultQueue.end();
+        setTimeout(() => {
+          try {
+            connection.sendFinalize({ type: "Finalize" });
+          } catch (e) {}
+        }, 500);
       }
     })();
 
-    // ── 3. Yield transcript results ───────────────────────────────────────────
     try {
-      for await (const event of resultQueue) {
-        if (signal?.aborted) break;
-        yield event;
+      for await (const sttEvent of resultQueue) {
+        if (abortSignal?.aborted) break;
+        yield sttEvent;
       }
     } finally {
-      if (keepAliveId) clearInterval(keepAliveId);
-      console.log('[STT:Deepgram] Generator exiting.');
+      try {
+        connection.sendFinalize({ type: "Finalize" });
+      } catch (e) {}
     }
   }
 }

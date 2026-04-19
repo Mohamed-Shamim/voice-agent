@@ -1,7 +1,7 @@
-import WebSocket from 'ws';
-import { AsyncQueue } from '../../utils/asyncQueue.js';
+import WebSocket from "ws";
+import { AsyncQueue } from "../../utils/asyncQueue.js";
 
-const DEFAULT_VOICE = 'aura-2-thalia-en';
+const DEFAULT_VOICE = "aura-2-thalia-en";
 
 /**
  * DeepgramTTS adapter
@@ -9,8 +9,19 @@ const DEFAULT_VOICE = 'aura-2-thalia-en';
  * Yields: { type: 'TTS_AUDIO', chunk: Buffer, sampleRate: 16000 }
  */
 export class DeepgramTTS {
-  get name() { return 'deepgram'; }
-  get sampleRate() { return 16000; }
+  constructor(config = {}) {
+    this.apiKey =
+      config.apiKey ||
+      process.env.DEEPGRAM_API_KEY_Voice ||
+      process.env.DEEPGRAM_API_KEY;
+  }
+
+  get name() {
+    return "deepgram";
+  }
+  get sampleRate() {
+    return 16000;
+  }
 
   /**
    * @param {AsyncIterable} tokenIterable  - LLM tokens: { type, token }
@@ -18,8 +29,8 @@ export class DeepgramTTS {
    * @returns {AsyncGenerator}
    */
   async *stream(tokenIterable, signal) {
-    if (!process.env.DEEPGRAM_API_KEY_Voice) {
-      throw new Error('[TTS:Deepgram] DEEPGRAM_API_KEY_Voice not set.');
+    if (!this.apiKey) {
+      throw new Error("[TTS:Deepgram] DEEPGRAM_API_KEY is missing.");
     }
 
     const voice = process.env.DEEPGRAM_VOICE || DEFAULT_VOICE;
@@ -28,40 +39,43 @@ export class DeepgramTTS {
 
     const url = `wss://api.deepgram.com/v1/speak?model=${voice}&encoding=linear16&sample_rate=16000`;
     const ws = new WebSocket(url, {
-      headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY_Voice}` },
+      headers: { Authorization: `Token ${this.apiKey}` },
     });
 
-    ws.on('open', () => {
+    ws.on("open", () => {
       isWsOpen = true;
-      console.log('[TTS:Deepgram] Connection open.');
+      console.log("[TTS:Deepgram] Connection open.");
     });
 
-    ws.on('message', (data, isBinary) => {
+    ws.on("message", (data, isBinary) => {
       if (isBinary) {
-        audioQueue.push({ type: 'AUDIO', chunk: data });
+        audioQueue.push({ type: "AUDIO", chunk: data });
       } else {
         try {
           const msg = JSON.parse(data.toString());
-          if (msg.type === 'Metadata') {
-            console.log('[TTS:Deepgram] Metadata received.');
+          if (msg.type === "Metadata") {
+            console.log("[TTS:Deepgram] Metadata received.");
           }
         } catch (_) {}
       }
     });
 
-    ws.on('close', () => {
+    ws.on("close", () => {
       isWsOpen = false;
-      audioQueue.push({ type: 'CLOSE' });
-      console.log('[TTS:Deepgram] Connection closed.');
+      audioQueue.push({ type: "CLOSE" });
+      console.log("[TTS:Deepgram] Connection closed.");
     });
 
-    ws.on('error', (err) => {
-      console.error('[TTS:Deepgram] Error:', err.message);
-      audioQueue.push({ type: 'ERROR' });
+    ws.on("error", (err) => {
+      console.error("[TTS:Deepgram] Error:", err.message);
+      audioQueue.push({ type: "ERROR" });
     });
 
-    // Feed LLM tokens to Deepgram in background
+    // Feed LLM tokens to Deepgram in background with Intelligent Buffering
     const feedTask = (async () => {
+      let textBuffer = "";
+      const MIN_CHUNK_LENGTH = 50; // Increased to 50 for elite prosody
+
       try {
         for await (const event of tokenIterable) {
           if (signal?.aborted) break;
@@ -70,14 +84,26 @@ export class DeepgramTTS {
             await new Promise((r) => setTimeout(r, 10));
           }
           if (isWsOpen && event.token) {
-            ws.send(JSON.stringify({ type: 'Speak', text: event.token }));
+            textBuffer += event.token;
+
+            // Trigger flush if we reach punctuation or length threshold
+            const hasPunctuation = /[.!?,;]/.test(event.token);
+            if (hasPunctuation || textBuffer.length >= MIN_CHUNK_LENGTH) {
+              ws.send(JSON.stringify({ type: "Speak", text: textBuffer }));
+              textBuffer = "";
+            }
           }
         }
+
+        // Final flush
         if (isWsOpen) {
-          ws.send(JSON.stringify({ type: 'Flush' }));
+          if (textBuffer.length > 0) {
+            ws.send(JSON.stringify({ type: "Speak", text: textBuffer }));
+          }
+          ws.send(JSON.stringify({ type: "Flush" }));
         }
       } catch (err) {
-        console.error('[TTS:Deepgram] Feed error:', err.message);
+        console.error("[TTS:Deepgram] Feed error:", err.message);
       }
     })();
 
@@ -85,18 +111,22 @@ export class DeepgramTTS {
     try {
       while (true) {
         if (signal?.aborted) {
-          console.log('[TTS:Deepgram] Aborted.');
+          console.log("[TTS:Deepgram] Aborted.");
           break;
         }
         const event = await audioQueue.next();
-        if (!event || event.type === 'CLOSE' || event.type === 'ERROR') break;
-        if (event.type === 'AUDIO') {
-          yield { type: 'TTS_AUDIO', chunk: event.chunk, sampleRate: this.sampleRate };
+        if (!event || event.type === "CLOSE" || event.type === "ERROR") break;
+        if (event.type === "AUDIO") {
+          yield {
+            type: "TTS_AUDIO",
+            chunk: event.chunk,
+            sampleRate: this.sampleRate,
+          };
         }
       }
     } finally {
       if (ws.readyState === WebSocket.OPEN) ws.close();
-      console.log('[TTS:Deepgram] Generator exiting.');
+      console.log("[TTS:Deepgram] Generator exiting.");
     }
   }
 }
